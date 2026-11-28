@@ -15,7 +15,8 @@ async function main() {
   const grants: [string, string | undefined][] = [
     ["ARBITER_ROLE", process.env.ARBITER_ADDRESS],
     ["SETTLEMENT_SIGNER_ROLE", process.env.SETTLEMENT_SIGNER_ADDRESS],
-    ["AUTOMATION_ROLE", process.env.AUTOMATION_ADDRESS ?? deployer.address],
+    ["AUTOMATION_ROLE", process.env.AUTOMATION_ADDRESS],
+    ["EVIDENCE_ANCHOR_ROLE", process.env.EVIDENCE_ANCHOR_ADDRESS],
   ];
   for (const [role, who] of grants) {
     if (who) await (await escrow.grantRole(await (escrow as any)[role](), who)).wait();

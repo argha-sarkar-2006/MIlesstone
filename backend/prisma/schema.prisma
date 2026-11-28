@@ -1,0 +1,1909 @@
+// web/prisma/schema.prisma
+// MilestoneLock: PostgreSQL 16 + Prisma. The ONLY schema; every other section references it.
+// Raw SQL lives in prisma/migrations/0002_rls, 0003_audit_append_only, 0004_invariants (section 3.4).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum PlatformRole {
+  ARBITER
+  SETTLEMENT_SIGNER
+  SUPER_ADMIN
+}
+
+enum InvitationPurpose {
+  ESCROW_CLIENT
+  ESCROW_FREELANCER
+  PLATFORM_ARBITER
+}
+
+enum ParticipantRole {
+  CLIENT
+  FREELANCER
+}
+
+enum Rail {
+  TESTNET_LOCAL
+  TESTNET_SEPOLIA
+  PROVIDER_INR
+}
+
+enum Currency {
+  ETH
+  INR
+}
+
+/// project.md escrow vocabulary. DRAFT and AWAITING_FUNDING exist only off-chain.
+enum EscrowStatus {
+  DRAFT
+  AWAITING_FUNDING
+  FUNDED
+  AWAITING_ACCEPTANCE
+  ACTIVE
+  PARTIALLY_SETTLED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+/// Mirror of Solidity EscrowStatus (same order as the uint8).
+enum OnChainEscrowStatus {
+  OPEN
+  ACTIVE
+  COMPLETED
+  REFUNDED
+  CANCELLED
+}
+
+/// project.md milestone vocabulary.
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  REVISION_REQUESTED
+  APPROVED
+  DISPUTED
+  SETTLEMENT_PENDING
+  SETTLED
+  REFUNDED
+}
+
+/// Mirror of Solidity MilestoneStatus (same order).
+enum OnChainMilestoneStatus {
+  PENDING
+  SUBMITTED
+  RELEASED
+  REFUNDED
+  DISPUTED
+}
+
+enum MilestoneOutcome {
+  CLIENT_APPROVED
+  OBJECTIVE_SILENCE
+  MUTUAL_SETTLEMENT
+  HUMAN_ARBITRATION
+  FREELANCER_SILENCE_REFUND
+  ESCROW_CANCELLED
+}
+
+enum SubmissionStatus {
+  DRAFT
+  PREPARED // manifest + Merkle root + CID built; optionally pinned
+  ON_CHAIN
+  ON_CHAIN_UNMATCHED // ProofSubmitted.cid != manifestCid -> never auto-release eligible
+  APPROVED
+  REJECTED
+  AUTO_RELEASED
+  AUTO_CHECK_FAILED
+  DISPUTED
+  ABANDONED
+}
+
+enum ChainAction {
+  CREATE_ESCROW
+  ACCEPT
+  CANCEL
+  SUBMIT_PROOF
+  APPROVE
+  REJECT
+  PROPOSE_OFFER
+  ACCEPT_OFFER
+  CLAIM_REFUND
+  WITHDRAW
+}
+
+enum ChainIntentStatus {
+  PREPARED
+  SUBMITTED // browser posted txHash
+  CONFIRMED // matching event confirmed by the indexer
+  REVERTED
+  EXPIRED
+  ABANDONED // wallet rejected the prompt
+  SUPERSEDED // a newer prepare for the same target
+}
+
+/// project.md dispute vocabulary.
+enum DisputeStatus {
+  OPENED
+  EVIDENCE_COLLECTION
+  NEGOTIATION
+  AI_REVIEW
+  ARBITER_QUEUE
+  ASSIGNED
+  UNDER_REVIEW
+  DECISION_PENDING
+  APPEAL_PENDING
+  FINAL_DECISION
+  SETTLEMENT_PENDING
+  SETTLED
+  CLOSED
+}
+
+/// Mirror of Solidity DisputeTier (same order).
+enum DisputeTier {
+  NONE
+  NEGOTIATION
+  ARBITRATION
+  SETTLED
+}
+
+enum DisputeOrigin {
+  CLIENT_SECOND_REJECTION // reject() #2 -> DisputeOpened(Negotiation)
+  AUTO_RELEASE_FAILED // autoRelease(id,false) -> DisputeOpened(Arbitration)
+  FREELANCER_REQUEST // off-chain only until the chain opens one; cannot freeze funds
+}
+
+/// Mirror of Solidity ResolutionType. ORDER IS LOAD-BEARING: EIP-712 Ruling.resolutionType is uint8, HUMAN_ARBITRATION = 1.
+enum ResolutionType {
+  MUTUAL_SETTLEMENT
+  HUMAN_ARBITRATION
+  OBJECTIVE_SILENCE
+  REFUND
+}
+
+/// On-chain offers cannot be rejected, only countered or allowed to expire. Off-chain "reject" sets rejectedAt only.
+enum OfferStatus {
+  STANDING
+  SUPERSEDED
+  ACCEPTED
+  EXPIRED
+}
+
+enum EvidenceKind {
+  DELIVERABLE
+  AGREEMENT
+  SCREENSHOT
+  SOURCE_CODE
+  COMMUNICATION
+  DEPLOYMENT_RECORD
+  INVOICE
+  LINK
+  OTHER
+}
+
+enum EvidenceVersionStatus {
+  AWAITING_UPLOAD
+  UPLOADED
+  SCANNING
+  CLEAN // malware scan passed (clamd or stub)
+  VERIFIED // server SHA-256 computed + text extracted; only VERIFIED enters a manifest or snapshot
+  INFECTED
+  REJECTED // MIME / size / hash mismatch
+  SCAN_FAILED // scanner errors after retries; fail closed
+}
+
+enum SnapshotPurpose {
+  AUTO_RELEASE_CHECK // the submission set, frozen at ProofSubmitted
+  ARBITRATION // frozen at NEGOTIATION_END or DisputeOpened(Arbitration); AI dispute review and arbiter see only this
+}
+
+enum EvidenceAccessAction {
+  SIGNED_URL_ISSUED
+  DOWNLOAD
+  VIEW_METADATA
+  EXPORT
+  BREAK_GLASS
+}
+
+enum AIReviewPurpose {
+  CLIENT_SILENCE_CHECK // before autoRelease
+  DISPUTE_ASSESSMENT // Tier 2, before recordAIReview
+}
+
+enum AIReviewStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  INVALID_OUTPUT
+  TIMED_OUT
+}
+
+enum AIVerdict {
+  PASS
+  FAIL
+  INSUFFICIENT_EVIDENCE
+}
+
+enum ArbiterStatus {
+  ACTIVE
+  SUSPENDED
+  RETIRED
+}
+
+enum AssignmentStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  CONFLICTED
+  TIMED_OUT
+  REVOKED
+  COMPLETED
+}
+
+/// A DRAFT row is created by /decision/draft so the nonce (keccak256("ruling." + id)) is fixed before signing.
+enum DecisionStatus {
+  DRAFT // typed data built, nonce reserved, not yet signed
+  SIGNED
+  FINAL
+  SUPERSEDED
+  EXPIRED
+  EXECUTED
+}
+
+enum AppealBasis {
+  PROCEDURAL_ERROR
+  MATERIAL_NEW_EVIDENCE
+  CONFLICT_DISCOVERY
+}
+
+enum AppealStatus {
+  FILED
+  UPHELD
+  DISMISSED
+  WITHDRAWN
+}
+
+enum SettlementType {
+  CLIENT_APPROVAL // approve()
+  OBJECTIVE_SILENCE // autoRelease(id,true)
+  MUTUAL_SETTLEMENT // acceptOffer()
+  HUMAN_ARBITRATION // resolveDispute()
+  FREELANCER_SILENCE_REFUND // claimRefund()
+  CANCELLATION // cancel()
+}
+
+enum SettlementSource {
+  BACKEND_INITIATED // platform submits the tx (autoRelease, claimRefund, resolveDispute relay)
+  CHAIN_OBSERVED // a user wallet did it; the instruction is written from the event for traceability
+}
+
+enum SettlementStatus {
+  PENDING_AUTHORIZATION
+  AUTHORIZED
+  BLOCKED_CONTRACT // simulate reverts with a known contract defect (AllocationMismatch on 0xb68B…)
+  SUBMITTED
+  CONFIRMED
+  REJECTED
+  CORRECTION_REQUESTED
+  EXPIRED
+  FAILED
+  SUPERSEDED
+}
+
+enum AuthorizationOutcome {
+  AUTHORIZED
+  REJECTED_INVALID
+  CORRECTION_REQUESTED
+}
+
+enum PaymentKind {
+  FUNDING // client -> contract (createEscrow msg.value)
+  RELEASE // contract credit -> freelancer
+  REFUND // contract credit -> client
+}
+
+/// project.md payment vocabulary + CREDITED (pull-payment rail: credited on-chain, not yet withdrawn).
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED // provider rail only
+  FUNDED
+  CREDITED
+  PARTIALLY_SETTLED
+  SETTLED
+  REFUND_PENDING
+  REFUNDED
+  FAILED
+  CHARGEBACK // provider rail only
+}
+
+enum LedgerAccount {
+  CLIENT_EXTERNAL
+  ESCROW_LOCKED
+  FREELANCER_CLAIMABLE
+  CLIENT_CLAIMABLE
+  FREELANCER_EXTERNAL
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerSource {
+  CHAIN_EVENT
+  PROVIDER_EVENT
+  CORRECTION
+}
+
+enum ChainTxPurpose {
+  AUTO_RELEASE
+  CLAIM_REFUND
+  RECORD_AI_REVIEW
+  RESOLVE_DISPUTE
+  ANCHOR_EVIDENCE
+}
+
+enum ChainTxStatus {
+  QUEUED
+  SIMULATED
+  SENT
+  MINED
+  CONFIRMED
+  REVERTED
+  DROPPED
+  STATE_MISMATCH // guard re-check or race: the chain already moved; never retried blindly
+  BLOCKED_CONTRACT // simulate reverted AllocationMismatch on a deployment with RESOLVE_DISPUTE_ALWAYS_REVERTS (safety net)
+  FAILED // config / invalid signature / missing role; alert
+}
+
+enum ChainEventStatus {
+  PENDING
+  APPLIED
+  IGNORED
+  UNMATCHED // e.g. EscrowCreated from someone using the contract directly
+  FAILED
+}
+
+enum OnchainRoleName {
+  DEFAULT_ADMIN
+  PAUSER
+  ARBITER
+  SETTLEMENT_SIGNER
+  AUTOMATION
+  EVIDENCE_ANCHOR
+}
+
+/// AI is never an actor (section 2.6, rule 7). Worker decisions are SYSTEM; indexer-applied changes are CHAIN.
+enum ActorType {
+  USER
+  API_KEY
+  SYSTEM
+  CHAIN
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SUPPRESSED
+}
+
+enum WebhookEndpointStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  DEAD
+}
+
+enum ProviderWebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+enum ReconciliationScope {
+  ESCROW
+  CREDITS
+  CONTRACT_SOLVENCY
+  PROVIDER
+}
+
+enum ReconciliationStatus {
+  RUNNING
+  MATCHED
+  MISMATCH
+  FAILED
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+// ───────────────────────────── Identity (global) ─────────────────────────────
+
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime? @map("email_verified")
+  image         String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  disabledAt    DateTime? @map("disabled_at")
+
+  accounts                 Account[]
+  sessions                 Session[]
+  walletLinks              WalletLink[]
+  siweNonces               SiweNonce[]
+  platformRoleGrants       PlatformRoleGrant[]
+  arbiterProfile           ArbiterProfile?
+  invitationsCreated       Invitation[]              @relation("InvitationCreatedBy")
+  escrowsCreated           Escrow[]                  @relation("EscrowCreatedBy")
+  participations           EscrowParticipant[]
+  chainIntents             ChainIntent[]
+  offersProposed           DisputeOffer[]
+  evidenceVersionsUploaded EvidenceVersion[]
+  settlementAuthorizations SettlementAuthorization[]
+  appealsFiled             Appeal[]
+  notifications            Notification[]
+  notificationPreferences  NotificationPreference[]
+  apiKeysCreated           ApiKey[]
+
+  clientObjections        ClientObjection[]
+  settlementSignerProfile SettlementSignerProfile?
+
+  @@map("user")
+}
+
+model Account {
+  id                String  @id @default(uuid()) @db.Uuid
+  userId            String  @map("user_id") @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("account")
+}
+
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.Uuid
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+  @@map("verification_token")
+}
+
+model WalletLink {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  address           String   @unique @db.VarChar(42) // lowercase; unique across ALL users
+  chainId           Int      @map("chain_id")
+  verifiedAt        DateTime @map("verified_at")
+  siweMessageSha256 String   @map("siwe_message_sha256") @db.Char(64)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("wallet_link")
+}
+
+model SiweNonce {
+  id        String    @id @default(uuid()) @db.Uuid
+  nonce     String    @unique
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("siwe_nonce")
+}
+
+model PlatformRoleGrant {
+  id            String       @id @default(uuid()) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  role          PlatformRole
+  status        GrantStatus  @default(PROPOSED)
+  walletAddress String?      @map("wallet_address") @db.VarChar(42) // required for ARBITER / SETTLEMENT_SIGNER; must hold the on-chain role
+  activeKey     String?      @unique @map("active_key") // "<userId>:<role>" while ACTIVE, NULL otherwise
+  grantedById   String       @map("granted_by_id") @db.Uuid // proposer (SUPER_ADMIN)
+  approvedById  String?      @map("approved_by_id") @db.Uuid // a DIFFERENT SUPER_ADMIN; required for ARBITER / SETTLEMENT_SIGNER
+  approvedAt    DateTime?    @map("approved_at")
+  grantedAt     DateTime     @default(now()) @map("granted_at")
+  revokedAt     DateTime?    @map("revoked_at")
+  revokedById   String?      @map("revoked_by_id") @db.Uuid
+  reason        String?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([role, revokedAt])
+  @@map("platform_role_grant")
+}
+
+model ApiKey {
+  id String @id @default(uuid()) @db.Uuid
+
+  name        String
+  prefix      String    @unique // ml_test_<keyId>
+  secretHash  String    @unique @map("secret_hash") @db.Char(64) // HMAC-SHA256(API_KEY_PEPPER, secret), hex
+  scopes      String[]
+  createdById String    @map("created_by_id") @db.Uuid
+  lastUsedAt  DateTime? @map("last_used_at")
+  expiresAt   DateTime? @map("expires_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  createdBy User @relation(fields: [createdById], references: [id])
+
+  @@map("api_key")
+}
+
+// ───────────────────────────── Organization ─────────────────────────────
+
+model Invitation {
+  id String @id @default(uuid()) @db.Uuid
+
+  purpose          InvitationPurpose
+  escrowId         String?           @map("escrow_id") @db.Uuid // required for ESCROW_*
+  email            String? // if set, the accepting user's verified email must match
+  tokenHash        Bytes             @unique @map("token_hash") // SHA-256(token); raw token never stored
+  expiresAt        DateTime          @map("expires_at") // immutable; INVITE_TTL_SECONDS (7 d default)
+  maxUses          Int               @default(1) @map("max_uses")
+  consumedAt       DateTime?         @map("consumed_at")
+  consumedByUserId String?           @map("consumed_by_user_id") @db.Uuid
+  revokedAt        DateTime?         @map("revoked_at")
+  revokedById      String?           @map("revoked_by_id") @db.Uuid
+  createdById      String            @map("created_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  escrow       Escrow?             @relation(fields: [escrowId], references: [id])
+  createdBy    User                @relation("InvitationCreatedBy", fields: [createdById], references: [id])
+  participants EscrowParticipant[]
+
+  @@index([purpose])
+  @@index([escrowId])
+  @@map("invitation")
+}
+
+// ───────────────────────────── Escrow ─────────────────────────────
+
+model Project {
+  id String @id @default(uuid()) @db.Uuid
+
+  name        String
+  description String?   @db.Text
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  archivedAt  DateTime? @map("archived_at")
+
+  escrows Escrow[]
+
+  @@map("project")
+}
+
+model Escrow {
+  id String @id @default(uuid()) @db.Uuid
+
+  projectId   String?      @map("project_id") @db.Uuid
+  createdById String       @map("created_by_id") @db.Uuid
+  title       String
+  description String?      @db.Text
+  termsHash   String?      @map("terms_hash") @db.Char(66) // keccak256(canonical terms JSON), frozen at AWAITING_FUNDING
+  status      EscrowStatus @default(DRAFT)
+
+  // money (immutable after DRAFT; trigger in section 3.4)
+  rail           Rail     @default(TESTNET_SEPOLIA)
+  currency       Currency @default(ETH)
+  isTestnet      Boolean  @default(true) @map("is_testnet")
+  totalAmount    Decimal  @map("total_amount") @db.Decimal(78, 0) // == sum(milestone.amount) == createEscrow msg.value
+  milestoneCount Int      @map("milestone_count") // 1..20 (MAX_MILESTONES)
+
+  // windows passed to createEscrow (uint64 seconds). The SAME workWindow / reviewWindow apply to every milestone.
+  workWindowSec          Int       @map("work_window_sec")
+  reviewWindowSec        Int       @map("review_window_sec")
+  policySnapshot         Json?     @map("policy_snapshot") // org policy (incl. derived maxAutoReleaseWei) + timing, frozen at AWAITING_FUNDING; never rewritten
+  autoResolveEnabled     Boolean   @default(false) @map("auto_resolve_enabled")
+  autoResolveConsentAt   DateTime? @map("auto_resolve_consent_at")
+  autoResolveConsentById String?   @map("auto_resolve_consent_by_id") @db.Uuid
+
+  // chain binding (set when EscrowCreated is confirmed)
+  deploymentId         String?              @map("deployment_id") @db.Uuid // target deployment, fixed at terms acceptance (acceptsNewEscrows); EIP-712 domain comes from here
+  chainId              Int?                 @map("chain_id")
+  contractAddress      String?              @map("contract_address") @db.VarChar(42)
+  onChainEscrowId      Decimal?             @map("chain_escrow_id") @db.Decimal(78, 0)
+  onChainStatus        OnChainEscrowStatus? @map("on_chain_status")
+  onChainCurrentIndex  Int?                 @map("on_chain_current_index")
+  clientAddress        String?              @map("client_address") @db.VarChar(42)
+  freelancerAddress    String?              @map("freelancer_address") @db.VarChar(42) // NULL = open invite until EscrowAccepted
+  isOpenInvite         Boolean              @default(false) @map("is_open_invite") // only if ALLOW_OPEN_INVITES=true
+  participantMismatch  Boolean              @default(false) @map("participant_mismatch") // EscrowAccepted.freelancer not linked to the invited user
+  gracePeriodSec       Int?                 @map("grace_period_sec") // snapshot of contract immutable gracePeriod()
+  negotiationWindowSec Int?                 @map("negotiation_window_sec") // snapshot of contract immutable negotiationWindow()
+  fundingFingerprint   String?              @unique @map("funding_fingerprint") @db.Char(66) // set in AWAITING_FUNDING, NULL after; see section 4.1
+  fundingTxHash        String?              @unique @map("funding_tx_hash") @db.Char(66)
+
+  // lifecycle timestamps (write-once)
+  awaitingFundingAt DateTime? @map("awaiting_funding_at")
+  fundedAt          DateTime? @map("funded_at")
+  acceptedAt        DateTime? @map("accepted_at")
+  completedAt       DateTime? @map("completed_at")
+  cancelledAt       DateTime? @map("cancelled_at")
+  refundedAt        DateTime? @map("refunded_at")
+
+  lastReconciledAt    DateTime? @map("last_reconciled_at")
+  lastReconciledBlock BigInt?   @map("last_reconciled_block")
+  version             Int       @default(0)
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  project                Project?                @relation(fields: [projectId], references: [id])
+  createdBy              User                    @relation("EscrowCreatedBy", fields: [createdById], references: [id])
+  deployment             ContractDeployment?     @relation(fields: [deploymentId], references: [id])
+  participants           EscrowParticipant[]
+  milestones             Milestone[]
+  invitations            Invitation[]
+  chainIntents           ChainIntent[]
+  disputes               Dispute[]
+  evidence               Evidence[]
+  evidenceSnapshots      EvidenceSnapshot[]
+  settlementInstructions SettlementInstruction[]
+  payments               Payment[]
+  ledgerEntries          LedgerEntry[]
+  chainEvents            ChainEvent[]
+  chainTransactions      ChainTransaction[]
+  deadlines              Deadline[]
+
+  @@unique([chainId, contractAddress, onChainEscrowId])
+  @@index([status])
+  @@index([clientAddress])
+  @@index([freelancerAddress])
+  @@index([status, lastReconciledAt])
+  @@map("escrow")
+}
+
+model EscrowParticipant {
+  id String @id @default(uuid()) @db.Uuid
+
+  escrowId      String          @map("escrow_id") @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  role          ParticipantRole
+  walletAddress String          @map("wallet_address") @db.VarChar(42) // copied at bind time, never changes; must equal escrows(id).client/.freelancer
+  invitationId  String?         @map("invitation_id") @db.Uuid
+  joinedAt      DateTime        @default(now()) @map("joined_at")
+
+  escrow     Escrow      @relation(fields: [escrowId], references: [id])
+  user       User        @relation(fields: [userId], references: [id])
+  invitation Invitation? @relation(fields: [invitationId], references: [id])
+
+  @@unique([escrowId, role])
+  @@index([userId])
+  @@index([walletAddress])
+  @@map("escrow_participant")
+}
+
+model Milestone {
+  id String @id @default(uuid()) @db.Uuid
+
+  escrowId           String          @map("escrow_id") @db.Uuid
+  index              Int // == on-chain array index
+  title              String
+  description        String?         @db.Text
+  acceptanceCriteria Json            @map("acceptance_criteria") // zod AcceptanceCriterion[]: { id, text, kind: OBJECTIVE|SUBJECTIVE, checkMethod: null | {type:"FILE_PRESENT", mime} | {type:"FILE_COUNT_MIN", n} }
+  criteriaStructured Boolean         @default(false) @map("criteria_structured") // every criterion OBJECTIVE with a checkMethod -> AI auto-release possible
+  amount             Decimal         @db.Decimal(78, 0) // > 0, < 2^128 (uint128)
+  currency           Currency        @default(ETH)
+  status             MilestoneStatus @default(PENDING)
+
+  // chain mirror
+  onChainStatus OnChainMilestoneStatus? @map("on_chain_status")
+  rejections    Int                     @default(0) // 0..2
+  proofCid      String?                 @map("proof_cid")
+  evidenceRoot  String?                 @map("evidence_root") @db.Char(66)
+
+  // deadlines. Per-stage columns are WRITE-ONCE (copied from events); "current*" is a UI pointer; timers live in deadline rows.
+  startedAt          DateTime? @map("started_at") // block time of MilestoneStarted
+  workDeadlineAt     DateTime? @map("work_deadline_at") // MilestoneStarted.deadline                  (write-once)
+  revisionDeadlineAt DateTime? @map("revision_deadline_at") // RevisionGranted.newDeadline                (write-once)
+  currentDeadlineAt  DateTime? @map("current_deadline_at") // = revisionDeadlineAt ?? workDeadlineAt (UI only; timers live in deadline)
+  reviewDeadlineAt   DateTime? @map("review_deadline_at") // copy of the current submission's reviewDeadlineAt
+
+  // accounting (CHECK constraints in section 3.4)
+  releasedAmount Decimal           @default(0) @map("released_amount") @db.Decimal(78, 0)
+  refundedAmount Decimal           @default(0) @map("refunded_amount") @db.Decimal(78, 0)
+  outcome        MilestoneOutcome?
+  settledAt      DateTime?         @map("settled_at")
+
+  version   Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  escrow                 Escrow                  @relation(fields: [escrowId], references: [id])
+  submissions            MilestoneSubmission[]
+  dispute                Dispute?
+  chainIntents           ChainIntent[]
+  evidence               Evidence[]
+  evidenceSnapshots      EvidenceSnapshot[]
+  aiReviews              AIReview[]
+  settlementInstructions SettlementInstruction[]
+  payments               Payment[]
+  ledgerEntries          LedgerEntry[]
+  deadlines              Deadline[]
+  clientObjections       ClientObjection[]
+
+  @@unique([escrowId, index])
+  @@index([status])
+  @@map("milestone")
+}
+
+/// One row per proof attempt. attempt 1 = first submission, attempt 2 = the revision. A 3rd is impossible (2nd reject -> dispute).
+model MilestoneSubmission {
+  id String @id @default(uuid()) @db.Uuid
+
+  milestoneId        String           @map("milestone_id") @db.Uuid
+  attempt            Int // 1 | 2  (== rejections + 1 at submit time)
+  submittedById      String?          @map("submitted_by_id") @db.Uuid
+  status             SubmissionStatus @default(DRAFT)
+  notes              String?          @db.Text
+  manifestCid        String?          @map("manifest_cid") // CIDv1 (raw codec, sha2-256) of the RFC 8785 manifest; THIS is passed to submitProof
+  pinnedCid          String?          @map("pinned_cid") // only if Pinata returned a different (UnixFS) CID
+  manifestSha256     String?          @map("manifest_sha256") @db.Char(64)
+  merkleRoot         String?          @map("merkle_root") @db.Char(66) // over VERIFIED EvidenceVersion leaves; committed on-chain via manifestCid
+  onChainCid         String?          @map("on_chain_cid") // ProofSubmitted.cid as observed
+  cidMatchesManifest Boolean?         @map("cid_matches_manifest")
+  submittedAt        DateTime?        @map("submitted_at") // block time of ProofSubmitted
+  reviewDeadlineAt   DateTime?        @map("review_deadline_at") // ProofSubmitted.reviewDeadline (write-once)
+  rejectionReason    String?          @map("rejection_reason") @db.Text // full text, private
+  rejectionCode      String?          @map("rejection_code") // e.g. REV_SCOPE, REV_QUALITY
+  rejectionReasonRef String?          @map("rejection_reason_ref") @db.VarChar(128) // exact string passed to reject(): "mlk1:rej:<CODE>:<sha256hex(private text)>"
+  decidedAt          DateTime?        @map("decided_at")
+  proofChainEventId  String?          @map("proof_chain_event_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  milestone        Milestone         @relation(fields: [milestoneId], references: [id])
+  evidence         Evidence[]
+  aiReviews        AIReview[]
+  clientObjections ClientObjection[]
+
+  @@unique([milestoneId, attempt])
+  @@map("milestone_submission")
+}
+
+/// A prepared, user-signed transaction (section 6.4). The DB state NEVER changes because of an intent; only confirmed events change it.
+model ChainIntent {
+  id String @id @default(uuid()) @db.Uuid
+
+  userId               String            @map("user_id") @db.Uuid
+  walletAddress        String            @map("wallet_address") @db.VarChar(42)
+  deploymentId         String            @map("deployment_id") @db.Uuid
+  escrowId             String?           @map("escrow_id") @db.Uuid
+  milestoneId          String?           @map("milestone_id") @db.Uuid
+  disputeId            String?           @map("dispute_id") @db.Uuid
+  action               ChainAction
+  args                 Json // decoded args, bigints as strings
+  toAddress            String            @map("to_address") @db.VarChar(42)
+  data                 String            @db.Text // calldata hex
+  value                Decimal           @default(0) @db.Decimal(78, 0)
+  status               ChainIntentStatus @default(PREPARED)
+  txHash               String?           @unique @map("tx_hash") @db.Char(66)
+  resolvedChainEventId String?           @map("resolved_chain_event_id") @db.Uuid
+  failureCode          String?           @map("failure_code") // decoded custom error name
+  replacedTxHashes     String[]          @map("replaced_tx_hashes") // wallet speed-up / replacement
+  requestId            String?           @map("request_id")
+  expiresAt            DateTime          @map("expires_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+
+  user       User               @relation(fields: [userId], references: [id])
+  deployment ContractDeployment @relation(fields: [deploymentId], references: [id])
+  escrow     Escrow?            @relation(fields: [escrowId], references: [id])
+  milestone  Milestone?         @relation(fields: [milestoneId], references: [id])
+  dispute    Dispute?           @relation(fields: [disputeId], references: [id])
+
+  @@index([escrowId, status])
+  @@index([userId, status])
+  @@index([status, expiresAt])
+  @@map("chain_intent")
+}
+
+// ───────────────────────────── Dispute ─────────────────────────────
+
+/// At most one dispute per milestone (the contract keys disputes by (escrowId, milestoneIndex)).
+/// A FREELANCER_REQUEST row is bound in place if the chain later opens a dispute for the same milestone.
+model Dispute {
+  id String @id @default(uuid()) @db.Uuid
+
+  escrowId           String          @map("escrow_id") @db.Uuid
+  milestoneId        String          @unique @map("milestone_id") @db.Uuid
+  milestoneIndex     Int             @map("milestone_index")
+  origin             DisputeOrigin
+  status             DisputeStatus   @default(OPENED)
+  onChainTier        DisputeTier     @default(NONE) @map("on_chain_tier")
+  frozenAmount       Decimal         @map("frozen_amount") @db.Decimal(78, 0) // == milestone.amount (contract freezes the whole milestone)
+  currency           Currency        @default(ETH)
+  openedAt           DateTime        @default(now()) @map("opened_at")
+  openedById         String?         @map("opened_by_id") @db.Uuid // FREELANCER_REQUEST only
+  onChainOpenedAt    DateTime?       @map("on_chain_opened_at") // block time of DisputeOpened
+  openedChainEventId String?         @map("opened_chain_event_id") @db.Uuid
+  negotiationEndsAt  DateTime?       @map("negotiation_ends_at") // disputes(id,i).negotiationEnd (write-once)
+  evidenceDeadlineAt DateTime?       @map("evidence_deadline_at") // write-once
+  aiReportHash       String?         @map("ai_report_hash") @db.Char(66) // as recorded by recordAIReview
+  aiEligible         Boolean?        @map("ai_eligible")
+  aiRecordedAt       DateTime?       @map("ai_recorded_at")
+  resolutionType     ResolutionType? @map("resolution_type")
+  freelancerAward    Decimal?        @map("freelancer_award") @db.Decimal(78, 0)
+  clientAward        Decimal?        @map("client_award") @db.Decimal(78, 0)
+  rulingHash         String?         @map("ruling_hash") @db.Char(66)
+  settledAt          DateTime?       @map("settled_at")
+  closedAt           DateTime?       @map("closed_at")
+  closeReason        String?         @map("close_reason")
+  version            Int             @default(0)
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  escrow                 Escrow                  @relation(fields: [escrowId], references: [id])
+  milestone              Milestone               @relation(fields: [milestoneId], references: [id])
+  offers                 DisputeOffer[]
+  chainIntents           ChainIntent[]
+  evidence               Evidence[]
+  evidenceSnapshots      EvidenceSnapshot[]
+  aiReviews              AIReview[]
+  assignments            ArbiterAssignment[]
+  decisions              ArbitrationDecision[]
+  appeals                Appeal[]
+  settlementInstructions SettlementInstruction[]
+  deadlines              Deadline[]
+  lateEvidenceExceptions LateEvidenceException[]
+
+  @@index([status])
+  @@index([status, negotiationEndsAt])
+  @@index([status, evidenceDeadlineAt])
+  @@map("dispute")
+}
+
+/// Immutable except status/rejectedAt/supersededAt/acceptedAt. Rows come only from confirmed OfferProposed events.
+model DisputeOffer {
+  id String @id @default(uuid()) @db.Uuid
+
+  disputeId        String          @map("dispute_id") @db.Uuid
+  proposedById     String?         @map("proposed_by_id") @db.Uuid // NULL if the wallet is not linked
+  proposerRole     ParticipantRole @map("proposer_role")
+  proposerAddress  String          @map("proposer_address") @db.VarChar(42)
+  freelancerAmount Decimal         @map("freelancer_amount") @db.Decimal(78, 0)
+  clientAmount     Decimal         @map("client_amount") @db.Decimal(78, 0) // == frozenAmount - freelancerAmount (from the event)
+  status           OfferStatus     @default(STANDING)
+  chainEventId     String          @unique @map("chain_event_id") @db.Uuid
+  txHash           String          @map("tx_hash") @db.Char(66)
+  proposedAt       DateTime        @map("proposed_at") // block time
+  rejectedAt       DateTime?       @map("rejected_at") // off-chain marker only; the offer stays acceptable on-chain
+  rejectionNote    String?         @map("rejection_note") @db.Text
+  supersededAt     DateTime?       @map("superseded_at")
+  acceptedAt       DateTime?       @map("accepted_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  dispute    Dispute @relation(fields: [disputeId], references: [id])
+  proposedBy User?   @relation(fields: [proposedById], references: [id])
+
+  @@index([disputeId, proposedAt])
+  @@map("dispute_offer")
+}
+
+// ───────────────────────────── Evidence ─────────────────────────────
+
+/// Logical evidence item. Content lives in EvidenceVersion rows (version history).
+model Evidence {
+  id String @id @default(uuid()) @db.Uuid
+
+  escrowId       String           @map("escrow_id") @db.Uuid
+  milestoneId    String?          @map("milestone_id") @db.Uuid
+  disputeId      String?          @map("dispute_id") @db.Uuid
+  submissionId   String?          @map("submission_id") @db.Uuid
+  kind           EvidenceKind
+  title          String
+  createdById    String           @map("created_by_id") @db.Uuid
+  uploaderRole   ParticipantRole? @map("uploader_role")
+  currentVersion Int              @default(0) @map("current_version")
+  retentionUntil DateTime?        @map("retention_until") // [DEFER] retention policy
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  escrow     Escrow               @relation(fields: [escrowId], references: [id])
+  milestone  Milestone?           @relation(fields: [milestoneId], references: [id])
+  dispute    Dispute?             @relation(fields: [disputeId], references: [id])
+  submission MilestoneSubmission? @relation(fields: [submissionId], references: [id])
+  versions   EvidenceVersion[]
+
+  @@index([milestoneId])
+  @@index([disputeId])
+  @@index([submissionId])
+  @@map("evidence")
+}
+
+model EvidenceVersion {
+  id String @id @default(uuid()) @db.Uuid
+
+  evidenceId       String                @map("evidence_id") @db.Uuid
+  version          Int // 1..n
+  status           EvidenceVersionStatus @default(AWAITING_UPLOAD)
+  uploadedById     String                @map("uploaded_by_id") @db.Uuid
+  bucket           String
+  storageKey       String                @unique @map("storage_key") // quarantine/<orgId>/<escrowId>/<evidenceId>/v<n>/<uuid> -> clean/... after scan
+  originalFilename String                @map("original_filename")
+  declaredMime     String                @map("declared_mime")
+  detectedMime     String?               @map("detected_mime")
+  sizeBytes        BigInt?               @map("size_bytes")
+  sha256           String?               @db.Char(64) // computed server-side by the worker, never trusted from the client
+  externalUrl      String?               @map("external_url") // kind = LINK (a snapshot of the URL; content not fetched in v1)
+  scanEngine       String?               @map("scan_engine")
+  scanSignature    String?               @map("scan_signature") // virus name if INFECTED
+  scannedAt        DateTime?             @map("scanned_at")
+  extractedKey     String?               @map("extracted_key") // extracted/<versionId>.json (child-process extraction, empty env)
+  suspicious       Boolean               @default(false) // injection pre-scan hit or scan mismatch
+  isLate           Boolean               @default(false) @map("is_late") // uploaded after evidenceDeadlineAt
+  uploadedAt       DateTime?             @map("uploaded_at")
+  confirmedAt      DateTime?             @map("confirmed_at")
+  createdAt        DateTime              @default(now()) @map("created_at")
+
+  evidence       Evidence                @relation(fields: [evidenceId], references: [id])
+  uploadedBy     User                    @relation(fields: [uploadedById], references: [id])
+  snapshotItems  EvidenceSnapshotItem[]
+  accessLogs     EvidenceAccessLog[]
+  lateExceptions LateEvidenceException[]
+
+  @@unique([evidenceId, version])
+  @@index([sha256])
+  @@index([status])
+  @@map("evidence_version")
+}
+
+/// Frozen evidence set. AI review and the arbiter see exactly the items of one snapshot.
+model EvidenceSnapshot {
+  id String @id @default(uuid()) @db.Uuid
+
+  escrowId        String          @map("escrow_id") @db.Uuid
+  milestoneId     String          @map("milestone_id") @db.Uuid
+  disputeId       String?         @map("dispute_id") @db.Uuid
+  purpose         SnapshotPurpose
+  version         Int             @default(1)
+  supersedesId    String?         @unique @map("supersedes_id") @db.Uuid // v2+ only via LateEvidenceException, never an edit
+  merkleRoot      String          @map("merkle_root") @db.Char(66)
+  itemCount       Int             @map("item_count")
+  frozenAt        DateTime        @default(now()) @map("frozen_at")
+  frozenByType    ActorType       @map("frozen_by_type")
+  frozenById      String?         @map("frozen_by_id") @db.Uuid
+  anchorChainTxId String?         @map("anchor_chain_tx_id") @db.Uuid
+  anchoredRoot    String?         @map("anchored_root") @db.Char(66) // EvidenceAnchored.root as observed
+  anchoredAt      DateTime?       @map("anchored_at")
+
+  escrow       Escrow                 @relation(fields: [escrowId], references: [id])
+  milestone    Milestone              @relation(fields: [milestoneId], references: [id])
+  dispute      Dispute?               @relation(fields: [disputeId], references: [id])
+  supersedes   EvidenceSnapshot?      @relation("SnapshotVersions", fields: [supersedesId], references: [id])
+  supersededBy EvidenceSnapshot?      @relation("SnapshotVersions")
+  items        EvidenceSnapshotItem[]
+  aiReviews    AIReview[]
+  decisions    ArbitrationDecision[]
+
+  @@unique([milestoneId, purpose, version])
+  @@index([disputeId])
+  @@map("evidence_snapshot")
+}
+
+model EvidenceSnapshotItem {
+  id String @id @default(uuid()) @db.Uuid
+
+  snapshotId        String @map("snapshot_id") @db.Uuid
+  evidenceVersionId String @map("evidence_version_id") @db.Uuid
+  leafIndex         Int    @map("leaf_index") // order of leaves in the Merkle tree (sorted by sha256, then id)
+  sha256            String @db.Char(64)
+
+  snapshot        EvidenceSnapshot @relation(fields: [snapshotId], references: [id])
+  evidenceVersion EvidenceVersion  @relation(fields: [evidenceVersionId], references: [id])
+
+  @@unique([snapshotId, evidenceVersionId])
+  @@unique([snapshotId, leafIndex])
+  @@map("evidence_snapshot_item")
+}
+
+/// Append-only. One row per signed URL issued / download / export.
+model EvidenceAccessLog {
+  id String @id @default(uuid()) @db.Uuid
+
+  evidenceVersionId String               @map("evidence_version_id") @db.Uuid
+  userId            String               @map("user_id") @db.Uuid // soft reference (logs outlive users)
+  scope             String // user | api_key | arbiter | signer | platform_admin | system
+  action            EvidenceAccessAction
+  reason            String? // required for BREAK_GLASS
+  ip                String?
+  userAgent         String?              @map("user_agent")
+  requestId         String?              @map("request_id")
+  createdAt         DateTime             @default(now()) @map("created_at")
+
+  evidenceVersion EvidenceVersion @relation(fields: [evidenceVersionId], references: [id])
+
+  @@index([evidenceVersionId, createdAt])
+  @@index([userId, createdAt])
+  @@map("evidence_access_log")
+}
+
+// ───────────────────────────── AI review ─────────────────────────────
+
+model AIReview {
+  id String @id @default(uuid()) @db.Uuid
+
+  milestoneId       String          @map("milestone_id") @db.Uuid
+  disputeId         String?         @map("dispute_id") @db.Uuid
+  submissionId      String?         @map("submission_id") @db.Uuid
+  snapshotId        String?         @map("snapshot_id") @db.Uuid
+  purpose           AIReviewPurpose
+  attempt           Int             @default(1)
+  status            AIReviewStatus  @default(QUEUED)
+  requestedModel    String          @map("requested_model") // AI_MODEL
+  servedModel       String?         @map("served_model") // != requestedModel (refusal fallback) -> never eligible
+  promptVersion     String          @map("prompt_version") // AI_PROMPT_VERSION
+  promptHash        String?         @map("prompt_hash") @db.Char(64)
+  inputSha256       String?         @map("input_sha256") @db.Char(64) // hash of the exact prompt payload
+  verdict           AIVerdict?
+  confidence        Decimal?        @db.Decimal(4, 3) // 0.000 .. 1.000
+  findings          Json?
+  unmetCriteria     Json?           @map("unmet_criteria")
+  missingEvidence   Json?           @map("missing_evidence")
+  contradictions    Json?
+  evidenceRefs      Json?           @map("evidence_refs") // [{ evidenceVersionId, sha256, locator }]
+  reasoning         String?         @db.Text
+  rawOutput         Json?           @map("raw_output") // as returned, before validation
+  validationErrors  Json?           @map("validation_errors")
+  eligibility       Json? // EligibilityDecision.checks, computed by dispute/eligibility.ts in the CORE worker
+  autoEligible      Boolean         @default(false) @map("auto_eligible") // AND of eligibility; computed by dispute/eligibility.ts, NOT by the model
+  report            Json? // canonical report (hashes, model, policy decision); see section 10
+  reportHash        String?         @map("report_hash") @db.Char(66) // keccak256(RFC 8785 report) -> recordAIReview (dispute path only)
+  recordChainTxId   String?         @map("record_chain_tx_id") @db.Uuid
+  recordedOnChainAt DateTime?       @map("recorded_on_chain_at")
+  queuedAt          DateTime        @default(now()) @map("queued_at")
+  startedAt         DateTime?       @map("started_at")
+  completedAt       DateTime?       @map("completed_at")
+  latencyMs         Int?            @map("latency_ms")
+  usage             Json?
+  error             String?         @db.Text
+
+  milestone  Milestone            @relation(fields: [milestoneId], references: [id])
+  dispute    Dispute?             @relation(fields: [disputeId], references: [id])
+  submission MilestoneSubmission? @relation(fields: [submissionId], references: [id])
+  snapshot   EvidenceSnapshot?    @relation(fields: [snapshotId], references: [id])
+
+  @@unique([milestoneId, purpose, attempt])
+  @@index([status])
+  @@index([disputeId])
+  @@map("ai_review")
+}
+
+// ───────────────────────────── Arbitration ─────────────────────────────
+
+model ArbiterProfile {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @unique @map("user_id") @db.Uuid
+  displayName           String        @map("display_name")
+  walletAddress         String        @unique @map("wallet_address") @db.VarChar(42) // must hold ARBITER_ROLE; the signer checks recovered == this
+  qualifications        String?       @db.Text
+  languages             String[]
+  status                ArbiterStatus @default(ACTIVE)
+  maxActiveCases        Int           @default(5) @map("max_active_cases")
+  onChainRoleVerifiedAt DateTime?     @map("on_chain_role_verified_at")
+  lastAssignedAt        DateTime?     @map("last_assigned_at") // round-robin order
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+
+  user                 User                         @relation(fields: [userId], references: [id])
+  assignments          ArbiterAssignment[]
+  conflictDeclarations ArbiterConflictDeclaration[]
+  decisions            ArbitrationDecision[]
+
+  @@map("arbiter_profile")
+}
+
+model ArbiterAssignment {
+  id String @id @default(uuid()) @db.Uuid
+
+  disputeId               String           @map("dispute_id") @db.Uuid
+  arbiterProfileId        String           @map("arbiter_profile_id") @db.Uuid
+  arbiterUserId           String           @map("arbiter_user_id") @db.Uuid // denormalized for RLS (app_is_assigned_arbiter)
+  status                  AssignmentStatus @default(OFFERED)
+  activeKey               String?          @unique @map("active_key") // = disputeId while OFFERED|ACCEPTED -> one live arbiter per dispute
+  offeredAt               DateTime         @default(now()) @map("offered_at")
+  acceptDeadlineAt        DateTime         @map("accept_deadline_at") // offeredAt + 6 h (immutable)
+  acceptedAt              DateTime?        @map("accepted_at")
+  initialReviewDeadlineAt DateTime?        @map("initial_review_deadline_at") // acceptedAt + 24 h (immutable)
+  rulingDeadlineAt        DateTime?        @map("ruling_deadline_at") // acceptedAt + 72 h (immutable)
+  endedAt                 DateTime?        @map("ended_at")
+  endReason               String?          @map("end_reason")
+  assignedByType          ActorType        @map("assigned_by_type")
+  assignedById            String?          @map("assigned_by_id") @db.Uuid
+  createdAt               DateTime         @default(now()) @map("created_at")
+
+  dispute             Dispute                     @relation(fields: [disputeId], references: [id])
+  arbiterProfile      ArbiterProfile              @relation(fields: [arbiterProfileId], references: [id])
+  conflictDeclaration ArbiterConflictDeclaration?
+  decisions           ArbitrationDecision[]
+
+  @@index([disputeId])
+  @@index([arbiterUserId, status])
+  @@index([status, acceptDeadlineAt])
+  @@index([status, rulingDeadlineAt])
+  @@map("arbiter_assignment")
+}
+
+model ArbiterConflictDeclaration {
+  id String @id @default(uuid()) @db.Uuid
+
+  assignmentId     String   @unique @map("assignment_id") @db.Uuid
+  arbiterProfileId String   @map("arbiter_profile_id") @db.Uuid
+  hasConflict      Boolean  @map("has_conflict")
+  statement        String?  @db.Text
+  signature        String? // [LITE] personal_sign over the statement
+  declaredAt       DateTime @default(now()) @map("declared_at")
+
+  assignment     ArbiterAssignment @relation(fields: [assignmentId], references: [id])
+  arbiterProfile ArbiterProfile    @relation(fields: [arbiterProfileId], references: [id])
+
+  @@map("arbiter_conflict_declaration")
+}
+
+/// The arbiter's signed EIP-712 Ruling. A separate record from SettlementAuthorization (project.md invariant 5).
+/// Signed fields are never edited (service rule; DB trigger [CUT]). A correction is a new version with supersedesId.
+model ArbitrationDecision {
+  id String @id @default(uuid()) @db.Uuid
+
+  disputeId          String         @map("dispute_id") @db.Uuid
+  assignmentId       String         @map("assignment_id") @db.Uuid
+  arbiterProfileId   String         @map("arbiter_profile_id") @db.Uuid
+  evidenceSnapshotId String         @map("evidence_snapshot_id") @db.Uuid
+  version            Int
+  supersedesId       String?        @unique @map("supersedes_id") @db.Uuid
+  status             DecisionStatus @default(DRAFT)
+
+  reasoning   String   @db.Text
+  reasonCodes String[] @map("reason_codes")
+
+  frozenAmount     Decimal @map("frozen_amount") @db.Decimal(78, 0)
+  freelancerAmount Decimal @map("freelancer_amount") @db.Decimal(78, 0)
+  clientAmount     Decimal @map("client_amount") @db.Decimal(78, 0) // CHECK freelancer + client == frozen (section 3.4)
+
+  // EIP-712 domain + Ruling struct, exactly as signed
+  chainId           Int            @map("chain_id")
+  verifyingContract String         @map("verifying_contract") @db.VarChar(42)
+  rulingEscrowId    Decimal        @map("ruling_escrow_id") @db.Decimal(78, 0) // Ruling.escrowId
+  rulingMilestoneId Int            @map("ruling_milestone_id") // Ruling.milestoneId (== on-chain current index)
+  rulingDocument    Json           @map("ruling_document") // milestonelock.ruling.v1 (section 11.3), stored in full, private
+  rulingHash        String         @map("ruling_hash") @db.Char(66) // keccak256(RFC 8785(rulingDocument))
+  nonce             Decimal        @unique @db.Decimal(78, 0) // hexToBigInt(keccak256("ruling." + id)); contract usedNonces is GLOBAL
+  deadlineUnix      BigInt         @map("deadline_unix") // Ruling.deadline = draft block timestamp + RULING_TTL_SECONDS
+  deadlineAt        DateTime       @map("deadline_at")
+  resolutionType    ResolutionType @default(HUMAN_ARBITRATION) @map("resolution_type") // must be 1
+  rulingDigest      String         @unique @map("ruling_digest") @db.Char(66) // _hashTypedDataV4(Ruling); checked against the contract view rulingDigest(r)
+  arbiterAddress    String         @map("arbiter_address") @db.VarChar(42)
+  arbiterSignature  String?        @map("arbiter_signature") // set when SIGNED
+
+  signedAt     DateTime? @map("signed_at")
+  finalAt      DateTime? @map("final_at")
+  executedAt   DateTime? @map("executed_at")
+  supersededAt DateTime? @map("superseded_at")
+  expiredAt    DateTime? @map("expired_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  dispute               Dispute                   @relation(fields: [disputeId], references: [id])
+  assignment            ArbiterAssignment         @relation(fields: [assignmentId], references: [id])
+  arbiterProfile        ArbiterProfile            @relation(fields: [arbiterProfileId], references: [id])
+  evidenceSnapshot      EvidenceSnapshot          @relation(fields: [evidenceSnapshotId], references: [id])
+  supersedes            ArbitrationDecision?      @relation("DecisionVersions", fields: [supersedesId], references: [id])
+  supersededBy          ArbitrationDecision?      @relation("DecisionVersions")
+  settlementInstruction SettlementInstruction?
+  authorizations        SettlementAuthorization[]
+  appeals               Appeal[]
+
+  @@unique([disputeId, version])
+  @@index([status, deadlineAt])
+  @@map("arbitration_decision")
+}
+
+/// [DEFER] APPEALS_ENABLED=false for the demo.
+model Appeal {
+  id String @id @default(uuid()) @db.Uuid
+
+  disputeId      String       @map("dispute_id") @db.Uuid
+  decisionId     String       @map("decision_id") @db.Uuid
+  filedById      String       @map("filed_by_id") @db.Uuid
+  basis          AppealBasis
+  statement      String       @db.Text
+  status         AppealStatus @default(FILED)
+  filedAt        DateTime     @default(now()) @map("filed_at")
+  deadlineAt     DateTime     @map("deadline_at") // decision.signedAt + 48 h (immutable)
+  resolvedAt     DateTime?    @map("resolved_at")
+  resolvedById   String?      @map("resolved_by_id") @db.Uuid
+  resolutionNote String?      @map("resolution_note") @db.Text
+
+  dispute  Dispute             @relation(fields: [disputeId], references: [id])
+  decision ArbitrationDecision @relation(fields: [decisionId], references: [id])
+  filedBy  User                @relation(fields: [filedById], references: [id])
+
+  @@index([disputeId])
+  @@map("appeal")
+}
+
+// ───────────────────────────── Settlement ─────────────────────────────
+
+/// One live instruction per milestone (liveKey). Every money movement of a milestone traces to exactly one CONFIRMED instruction.
+model SettlementInstruction {
+  id String @id @default(uuid()) @db.Uuid
+
+  escrowId           String           @map("escrow_id") @db.Uuid
+  milestoneId        String           @map("milestone_id") @db.Uuid
+  disputeId          String?          @map("dispute_id") @db.Uuid
+  decisionId         String?          @unique @map("decision_id") @db.Uuid // HUMAN_ARBITRATION only
+  type               SettlementType
+  source             SettlementSource
+  status             SettlementStatus
+  routedTier         SignerTier       @default(PRIMARY) @map("routed_tier") // BACKUP after SIGNER_PRIMARY deadline miss
+  rail               Rail             @default(TESTNET_SEPOLIA)
+  currency           Currency         @default(ETH)
+  frozenAmount       Decimal          @map("frozen_amount") @db.Decimal(78, 0)
+  freelancerAmount   Decimal          @map("freelancer_amount") @db.Decimal(78, 0)
+  clientAmount       Decimal          @map("client_amount") @db.Decimal(78, 0) // CHECK freelancer + client == frozen (section 3.4)
+  liveKey            String?          @unique @map("live_key") // = milestoneId unless status IN (REJECTED, EXPIRED, FAILED, SUPERSEDED)
+  createdByType      ActorType        @map("created_by_type")
+  createdById        String?          @map("created_by_id") @db.Uuid
+  resultChainEventId String?          @map("result_chain_event_id") @db.Uuid // the DisputeSettled / MilestoneApproved / Refunded / EscrowCancelled event
+  failureReason      String?          @map("failure_reason")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  authorizedAt       DateTime?        @map("authorized_at")
+  blockedAt          DateTime?        @map("blocked_at")
+  submittedAt        DateTime?        @map("submitted_at")
+  confirmedAt        DateTime?        @map("confirmed_at")
+  failedAt           DateTime?        @map("failed_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  escrow            Escrow                    @relation(fields: [escrowId], references: [id])
+  milestone         Milestone                 @relation(fields: [milestoneId], references: [id])
+  dispute           Dispute?                  @relation(fields: [disputeId], references: [id])
+  decision          ArbitrationDecision?      @relation(fields: [decisionId], references: [id])
+  authorizations    SettlementAuthorization[]
+  chainTransactions ChainTransaction[]
+  payments          Payment[]
+
+  @@index([status])
+  @@index([milestoneId])
+  @@map("settlement_instruction")
+}
+
+/// The settlement signer's EIP-712 SettlementAuthorization(bytes32 rulingDigest). Append-only.
+model SettlementAuthorization {
+  id String @id @default(uuid()) @db.Uuid
+
+  instructionId       String               @map("instruction_id") @db.Uuid
+  decisionId          String               @map("decision_id") @db.Uuid
+  signerUserId        String               @map("signer_user_id") @db.Uuid // != decision's arbiter user (service check + trigger)
+  signerProfileId     String               @map("signer_profile_id") @db.Uuid
+  signerAddress       String               @map("signer_address") @db.VarChar(42) // != arbiterAddress (contract also enforces SameSigner)
+  outcome             AuthorizationOutcome
+  rulingDigest        String               @map("ruling_digest") @db.Char(66)
+  authorizationDigest String               @map("authorization_digest") @db.Char(66) // _hashTypedDataV4(SettlementAuthorization(rulingDigest))
+  signature           String? // only for AUTHORIZED
+  checks              Json // { identity, assignedArbiterMatches, finality, snapshotHash, arithmetic, milestoneBalance, arbiterSig, nonceUnused, deadlineOk }
+  reason              String?              @db.Text
+  expiresAt           DateTime             @map("expires_at") // == decision.deadlineAt
+  createdAt           DateTime             @default(now()) @map("created_at")
+
+  instruction   SettlementInstruction   @relation(fields: [instructionId], references: [id])
+  decision      ArbitrationDecision     @relation(fields: [decisionId], references: [id])
+  signer        User                    @relation(fields: [signerUserId], references: [id])
+  signerProfile SettlementSignerProfile @relation(fields: [signerProfileId], references: [id])
+
+  @@unique([instructionId, signerUserId])
+  @@map("settlement_authorization")
+}
+
+// ───────────────────────────── Payment & ledger ─────────────────────────────
+
+/// FUNDING: one per escrow. RELEASE / REFUND: one per on-chain credit (per Credited, attributed to a semantic event).
+model Payment {
+  id String @id @default(uuid()) @db.Uuid
+
+  deploymentId            String        @map("deployment_id") @db.Uuid // credits / Withdrawn are per contract
+  escrowId                String        @map("escrow_id") @db.Uuid
+  milestoneId             String?       @map("milestone_id") @db.Uuid // NULL for FUNDING and for the claimRefund/cancel refund
+  settlementInstructionId String?       @map("settlement_instruction_id") @db.Uuid
+  kind                    PaymentKind
+  rail                    Rail          @default(TESTNET_SEPOLIA)
+  currency                Currency      @default(ETH)
+  isTestnet               Boolean       @default(true) @map("is_testnet")
+  amount                  Decimal       @db.Decimal(78, 0)
+  status                  PaymentStatus @default(CREATED)
+  payerAddress            String?       @map("payer_address") @db.VarChar(42)
+  payeeAddress            String?       @map("payee_address") @db.VarChar(42)
+  payeeUserId             String?       @map("payee_user_id") @db.Uuid
+  sourceChainEventId      String?       @map("source_chain_event_id") @db.Uuid // EscrowCreated (FUNDING) or the crediting semantic event
+  withdrawChainEventId    String?       @map("withdraw_chain_event_id") @db.Uuid // Withdrawn (same deployment, same payee) that covered this credit
+  providerPaymentId       String?       @map("provider_payment_id") // [DEFER] provider rail
+  failureReason           String?       @map("failure_reason")
+  createdAt               DateTime      @default(now()) @map("created_at")
+  fundedAt                DateTime?     @map("funded_at")
+  creditedAt              DateTime?     @map("credited_at")
+  settledAt               DateTime?     @map("settled_at")
+  refundedAt              DateTime?     @map("refunded_at")
+  failedAt                DateTime?     @map("failed_at")
+  updatedAt               DateTime      @updatedAt @map("updated_at")
+
+  escrow                Escrow                 @relation(fields: [escrowId], references: [id])
+  milestone             Milestone?             @relation(fields: [milestoneId], references: [id])
+  settlementInstruction SettlementInstruction? @relation(fields: [settlementInstructionId], references: [id])
+  deployment            ContractDeployment     @relation(fields: [deploymentId], references: [id])
+
+  @@unique([sourceChainEventId, kind])
+  @@index([status])
+  @@index([payeeAddress, status])
+  @@index([escrowId, kind])
+  @@index([deploymentId, payeeAddress, status])
+  @@map("payment")
+}
+
+/// [CUT] for the demo: table exists, nothing writes it; balances are derived from payment + chain_event.
+/// Double-entry, append-only. journalKey is deterministic ("chain:<chainEventId>" or "withdraw:<chainEventId>:<paymentId>"),
+/// so re-applying an event cannot double-post.
+model LedgerEntry {
+  id String @id @default(uuid()) @db.Uuid
+
+  deploymentId String          @map("deployment_id") @db.Uuid
+  escrowId     String          @map("escrow_id") @db.Uuid
+  milestoneId  String?         @map("milestone_id") @db.Uuid
+  journalKey   String          @map("journal_key")
+  account      LedgerAccount
+  direction    LedgerDirection
+  amount       Decimal         @db.Decimal(78, 0) // > 0
+  currency     Currency
+  rail         Rail
+  source       LedgerSource
+  chainEventId String?         @map("chain_event_id") @db.Uuid
+  paymentId    String?         @map("payment_id") @db.Uuid
+  memo         String?
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  escrow     Escrow             @relation(fields: [escrowId], references: [id])
+  milestone  Milestone?         @relation(fields: [milestoneId], references: [id])
+  chainEvent ChainEvent?        @relation(fields: [chainEventId], references: [id])
+  deployment ContractDeployment @relation(fields: [deploymentId], references: [id])
+
+  @@unique([journalKey, account, direction])
+  @@index([escrowId, account])
+  @@index([journalKey])
+  @@map("ledger_entry")
+}
+
+/// [DEFER] licensed provider inbound webhooks.
+model ProviderWebhook {
+  id String @id @default(uuid()) @db.Uuid
+
+  provider        String
+  providerEventId String                @map("provider_event_id")
+  eventType       String                @map("event_type")
+  signatureValid  Boolean               @map("signature_valid")
+  payload         Json
+  status          ProviderWebhookStatus @default(RECEIVED)
+  receivedAt      DateTime              @default(now()) @map("received_at")
+  processedAt     DateTime?             @map("processed_at")
+  error           String?
+
+  @@unique([provider, providerEventId])
+  @@map("provider_webhook")
+}
+
+/// Reconciliation runs. [DEMO] for scope ESCROW / CREDITS / CONTRACT_SOLVENCY on the Sepolia rail; PROVIDER is [DEFER].
+model ProviderReconciliation {
+  id String @id @default(uuid()) @db.Uuid
+
+  rail          Rail
+  scope         ReconciliationScope
+  escrowId      String?              @map("escrow_id") @db.Uuid
+  subject       String? // e.g. an address for CREDITS
+  status        ReconciliationStatus @default(RUNNING)
+  atBlock       BigInt?              @map("at_block")
+  checkedCount  Int                  @default(0) @map("checked_count")
+  mismatchCount Int                  @default(0) @map("mismatch_count")
+  mismatches    Json? // [{ field, db, chain, severity }]
+  startedAt     DateTime             @default(now()) @map("started_at")
+  finishedAt    DateTime?            @map("finished_at")
+
+  @@index([scope, startedAt])
+  @@index([escrowId, startedAt])
+  @@map("provider_reconciliation")
+}
+
+// ───────────────────────────── Blockchain (global) ─────────────────────────────
+
+model ContractDeployment {
+  id                   String    @id @default(uuid()) @db.Uuid
+  chainId              Int       @map("chain_id")
+  address              String    @db.VarChar(42)
+  deployBlock          BigInt    @map("deploy_block") // indexer start block (ESCROW_DEPLOY_BLOCK for the default deployment)
+  deployTxHash         String?   @map("deploy_tx_hash") @db.Char(66)
+  abiVersion           String    @map("abi_version") // "0.1.0"
+  eip712Name           String    @default("MilestoneLock") @map("eip712_name")
+  eip712Version        String    @default("1") @map("eip712_version")
+  gracePeriodSec       Int       @map("grace_period_sec") // read from gracePeriod() at boot
+  negotiationWindowSec Int       @map("negotiation_window_sec") // read from negotiationWindow() at boot
+  acceptsNewEscrows    Boolean   @default(true) @map("accepts_new_escrows") // false after a redeploy; old escrows keep running here
+  pausedAt             DateTime? @map("paused_at") // from Paused
+  unpausedAt           DateTime? @map("unpaused_at") // from Unpaused; autoRelease held for PAUSE_GRACE_SECONDS after it
+  knownIssues          String[]  @map("known_issues") // e.g. ["RESOLVE_DISPUTE_ALWAYS_REVERTS"] on 0xb68B…
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  cursor            ChainCursor?
+  escrows           Escrow[]
+  chainEvents       ChainEvent[]
+  chainTransactions ChainTransaction[]
+  chainIntents      ChainIntent[]
+  onchainRoles      OnchainRole[]
+  payments          Payment[]
+  ledgerEntries     LedgerEntry[]
+
+  @@unique([chainId, address])
+  @@map("contract_deployment")
+}
+
+model ChainCursor {
+  id                     String   @id @default(uuid()) @db.Uuid
+  deploymentId           String   @unique @map("deployment_id") @db.Uuid
+  lastProcessedBlock     BigInt   @map("last_processed_block")
+  lastProcessedBlockHash String?  @map("last_processed_block_hash") @db.Char(66)
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  deployment ContractDeployment @relation(fields: [deploymentId], references: [id])
+
+  @@map("chain_cursor")
+}
+
+/// Every decoded log of the escrow contract, confirmed at depth CHAIN_CONFIRMATIONS. Unique per log.
+model ChainEvent {
+  id              String           @id @default(uuid()) @db.Uuid
+  deploymentId    String           @map("deployment_id") @db.Uuid
+  chainId         Int              @map("chain_id")
+  contractAddress String           @map("contract_address") @db.VarChar(42)
+  blockNumber     BigInt           @map("block_number")
+  blockHash       String           @map("block_hash") @db.Char(66)
+  blockTimestamp  DateTime         @map("block_timestamp")
+  txHash          String           @map("tx_hash") @db.Char(66)
+  txIndex         Int              @map("tx_index")
+  logIndex        Int              @map("log_index")
+  eventName       String           @map("event_name")
+  args            Json // bigints as decimal strings, addresses lowercase
+  onChainEscrowId Decimal?         @map("chain_escrow_id") @db.Decimal(78, 0)
+  milestoneIndex  Int?             @map("milestone_index")
+  escrowId        String?          @map("escrow_id") @db.Uuid // resolved off-chain escrow, NULL if UNMATCHED / not escrow-scoped
+  status          ChainEventStatus @default(PENDING)
+  appliedAt       DateTime?        @map("applied_at")
+  error           String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  deployment    ContractDeployment @relation(fields: [deploymentId], references: [id])
+  escrow        Escrow?            @relation(fields: [escrowId], references: [id])
+  ledgerEntries LedgerEntry[]
+
+  @@unique([chainId, txHash, logIndex])
+  @@index([deploymentId, blockNumber, logIndex])
+  @@index([escrowId, blockNumber])
+  @@index([status, blockNumber])
+  @@index([eventName, status])
+  @@map("chain_event")
+}
+
+/// Platform-signed transactions only (AUTOMATION / EVIDENCE_ANCHOR relayers, resolveDispute relay). User txs are ChainIntent.
+model ChainTransaction {
+  id                      String         @id @default(uuid()) @db.Uuid
+  deploymentId            String         @map("deployment_id") @db.Uuid
+  chainId                 Int            @map("chain_id")
+  purpose                 ChainTxPurpose
+  fromAddress             String         @map("from_address") @db.VarChar(42)
+  toAddress               String         @map("to_address") @db.VarChar(42)
+  functionName            String         @map("function_name")
+  args                    Json
+  data                    String         @db.Text
+  dataHash                String         @map("data_hash") @db.Char(66)
+  value                   Decimal        @default(0) @db.Decimal(78, 0)
+  nonce                   Int?
+  txHash                  String?        @unique @map("tx_hash") @db.Char(66) // the hash that mined
+  txHashes                String[]       @map("tx_hashes") // every broadcast hash
+  status                  ChainTxStatus  @default(QUEUED)
+  idempotencyKey          String         @unique @map("idempotency_key") // = outbox dedupeKey, e.g. tx.autoRelease.<escrowUuid>.<i>.<reviewDeadline>
+  outboxEventId           String?        @map("outbox_event_id") @db.Uuid
+  escrowId                String?        @map("escrow_id") @db.Uuid
+  milestoneIndex          Int?           @map("milestone_index")
+  settlementInstructionId String?        @map("settlement_instruction_id") @db.Uuid
+  revertError             String?        @map("revert_error") // decoded custom error name, e.g. "AllocationMismatch"
+  lastError               String?        @map("last_error") @db.Text
+  attempts                Int            @default(0)
+  gasUsed                 Decimal?       @map("gas_used") @db.Decimal(78, 0)
+  effectiveGasPrice       Decimal?       @map("effective_gas_price") @db.Decimal(78, 0)
+  blockNumber             BigInt?        @map("block_number")
+  blockHash               String?        @map("block_hash") @db.Char(66)
+  simulatedAt             DateTime?      @map("simulated_at")
+  sentAt                  DateTime?      @map("sent_at")
+  minedAt                 DateTime?      @map("mined_at")
+  confirmedAt             DateTime?      @map("confirmed_at")
+  createdAt               DateTime       @default(now()) @map("created_at")
+  updatedAt               DateTime       @updatedAt @map("updated_at")
+
+  deployment            ContractDeployment     @relation(fields: [deploymentId], references: [id])
+  escrow                Escrow?                @relation(fields: [escrowId], references: [id])
+  settlementInstruction SettlementInstruction? @relation(fields: [settlementInstructionId], references: [id])
+
+  @@index([status, updatedAt])
+  @@index([escrowId])
+  @@index([chainId, fromAddress, nonce]) // not unique: a DROPPED tx frees its nonce
+  @@map("chain_tx")
+}
+
+model OnchainRole {
+  id               String          @id @default(uuid()) @db.Uuid
+  deploymentId     String          @map("deployment_id") @db.Uuid
+  roleName         OnchainRoleName @map("role_name")
+  roleHash         String          @map("role_hash") @db.Char(66)
+  account          String          @db.VarChar(42)
+  granted          Boolean
+  lastChainEventId String?         @map("last_chain_event_id") @db.Uuid
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  deployment ContractDeployment @relation(fields: [deploymentId], references: [id])
+
+  @@unique([deploymentId, roleHash, account])
+  @@map("onchain_role")
+}
+
+// ───────────────────────────── Shared kernel ─────────────────────────────
+
+model OutboxEvent {
+  id String @id @default(uuid()) @db.Uuid
+
+  aggregateType String    @map("aggregate_type") // escrow | milestone | dispute | settlement | ...
+  aggregateId   String    @map("aggregate_id")
+  eventType     String    @map("event_type") // chain.<EventName> | <module>.<entity>.<pastTense>
+  queue         String // one of QUEUES in src/shared/queue/names.ts
+  jobName       String    @map("job_name")
+  payload       Json // IDs only, never secrets
+  meta          Json? // { actorType, actorId, traceId }
+  requestId     String?   @map("request_id")
+  dedupeKey     String    @unique @map("dedupe_key") // also the BullMQ jobId; "." separators only
+  availableAt   DateTime  @default(now()) @map("available_at") // delayed jobs (deadlines) = the immutable UTC deadline
+  publishedAt   DateTime? @map("published_at")
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([publishedAt, availableAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_event")
+}
+
+model IdempotencyRecord {
+  id             String            @id @default(uuid()) @db.Uuid
+  scope          String // "user:<id>" | "apikey:<id>" + ":" + METHOD + ":" + routeTemplate
+  key            String // Idempotency-Key header
+  method         String
+  path           String
+  requestHash    String            @map("request_hash") @db.Char(64)
+  status         IdempotencyStatus @default(IN_PROGRESS)
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  requestId      String            @map("request_id")
+  lockedUntil    DateTime          @map("locked_until") // now + 30 s while IN_PROGRESS; an expired lock may be taken over
+  createdAt      DateTime          @default(now()) @map("created_at")
+  expiresAt      DateTime          @map("expires_at") // +24 h
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_record")
+}
+
+/// Append-only (REVOKE UPDATE, DELETE in 0003). Written in the same transaction as the change it records.
+model AuditLog {
+  id String @id @default(uuid()) @db.Uuid
+
+  actorType     ActorType @map("actor_type")
+  actorId       String?   @map("actor_id") // userId | apiKeyId | "SYSTEM:eligibility" | "SYSTEM:reconciler" | "SYSTEM:<queue>.<job>" | "CHAIN:0x..."
+  actorAddress  String?   @map("actor_address") @db.VarChar(42)
+  action        String // e.g. milestone.transition, settlement.authorized
+  entityType    String    @map("entity_type")
+  entityId      String    @map("entity_id")
+  fromState     String?   @map("from_state")
+  toState       String?   @map("to_state")
+  reason        String?
+  requestId     String?   @map("request_id")
+  chainTxHash   String?   @map("chain_tx_hash") @db.Char(66)
+  chainLogIndex Int?      @map("chain_log_index")
+  metadata      Json?
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@map("audit_log")
+}
+
+// ───────────────────────────── Notification & webhooks ─────────────────────────────
+
+model Notification {
+  id String @id @default(uuid()) @db.Uuid
+
+  userId    String              @map("user_id") @db.Uuid
+  type      String // e.g. milestone.review_reminder_50
+  channel   NotificationChannel
+  title     String
+  body      String              @db.Text
+  data      Json? // { escrowId, milestoneId, href }
+  dedupeKey String              @unique @map("dedupe_key") // e.g. reminder50:<milestoneId>:<attempt>:<userId>:<channel>
+  status    NotificationStatus  @default(PENDING)
+  sendAfter DateTime            @default(now()) @map("send_after")
+  sentAt    DateTime?           @map("sent_at")
+  readAt    DateTime?           @map("read_at")
+  createdAt DateTime            @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt])
+  @@index([status, sendAfter])
+  @@map("notification")
+}
+
+model NotificationPreference {
+  id      String              @id @default(uuid()) @db.Uuid
+  userId  String              @map("user_id") @db.Uuid
+  type    String
+  channel NotificationChannel
+  enabled Boolean             @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, channel])
+  @@map("notification_preference")
+}
+
+model WebhookEndpoint {
+  id String @id @default(uuid()) @db.Uuid
+
+  url              String
+  description      String?
+  secretCiphertext String                @map("secret_ciphertext") // AES-256-GCM with WEBHOOK_SECRET_ENC_KEY
+  eventTypes       String[]              @map("event_types")
+  status           WebhookEndpointStatus @default(ACTIVE)
+  failureCount     Int                   @default(0) @map("failure_count")
+  createdById      String                @map("created_by_id") @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+  disabledAt       DateTime?             @map("disabled_at")
+
+  deliveries WebhookDelivery[]
+
+  @@map("webhook_endpoint")
+}
+
+model WebhookDelivery {
+  id String @id @default(uuid()) @db.Uuid
+
+  endpointId      String                @map("endpoint_id") @db.Uuid
+  outboxEventId   String                @map("outbox_event_id") @db.Uuid // soft reference
+  eventType       String                @map("event_type")
+  payload         Json
+  status          WebhookDeliveryStatus @default(PENDING)
+  attempt         Int                   @default(0) // backoff 1m, 5m, 15m, 1h, 6h, 24h, then DEAD
+  nextAttemptAt   DateTime?             @map("next_attempt_at")
+  lastAttemptAt   DateTime?             @map("last_attempt_at")
+  responseStatus  Int?                  @map("response_status")
+  responseSnippet String?               @map("response_snippet") // first 1 KB
+  error           String?
+  deliveredAt     DateTime?             @map("delivered_at")
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id])
+
+  @@unique([endpointId, outboxEventId])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_delivery")
+}
+
+// ───────────────────────────── Enums added in the merge ─────────────────────────────
+
+enum DeadlineKind {
+  WORK_DEADLINE // MilestoneStarted / RevisionGranted -> claimRefund at deadline + grace
+  REVIEW_DEADLINE // ProofSubmitted.reviewDeadline -> client-silence decision
+  CLIENT_SILENCE_ESCALATION // notify-then-escalate delay before autoRelease(false)
+  NEGOTIATION_END // disputes(id,i).negotiationEnd -> AI review -> recordAIReview
+  EVIDENCE_WINDOW // dispute evidence uploads close
+  INVITATION_EXPIRY
+  ARBITER_ACCEPT
+  ARBITER_RULING
+  SIGNER_PRIMARY
+  SIGNER_BACKUP
+  RULING_EXPIRY
+}
+
+enum DeadlineSource {
+  CHAIN // dueAt copied from an event / view
+  POLICY // dueAt = stage start + policy value at that moment
+}
+
+enum DeadlineStatus {
+  PENDING
+  REMINDED
+  FIRED
+  SATISFIED
+  SUPERSEDED
+  CANCELLED
+}
+
+enum GrantStatus {
+  PROPOSED // first SUPER_ADMIN proposed it
+  ACTIVE // a second, different SUPER_ADMIN approved it
+  REJECTED
+  REVOKED
+}
+
+enum SignerTier {
+  PRIMARY
+  BACKUP
+}
+
+enum RelayerRole {
+  AUTOMATION
+  EVIDENCE_ANCHOR
+}
+
+// ───────────────────────────── Models added in the merge ─────────────────────────────
+
+/// One row per timer. Immutable dueAt/actAt; a new chain value inserts a new row and supersedes the old one.
+model Deadline {
+  id String @id @default(uuid()) @db.Uuid
+
+  kind           DeadlineKind
+  source         DeadlineSource
+  status         DeadlineStatus @default(PENDING)
+  dedupeKey      String         @unique @map("dedupe_key") // "<KIND>.<subjectUuid>.<chainValue|policyVersion>"
+  escrowId       String         @map("escrow_id") @db.Uuid
+  milestoneId    String?        @map("milestone_id") @db.Uuid
+  disputeId      String?        @map("dispute_id") @db.Uuid
+  subjectId      String?        @map("subject_id") @db.Uuid // invitation / assignment / instruction id for policy kinds
+  chainValue     Decimal?       @map("chain_value") @db.Decimal(78, 0) // raw uint64 from the contract, re-checked by the guard
+  startsAt       DateTime       @map("starts_at")
+  dueAt          DateTime       @map("due_at")
+  actAt          DateTime       @map("act_at") // WORK_DEADLINE: dueAt + gracePeriod + 1 s
+  remindAt       DateTime?      @map("remind_at") // startsAt + (dueAt - startsAt) / 2
+  remindedAt     DateTime?      @map("reminded_at")
+  firedAt        DateTime?      @map("fired_at")
+  closedAt       DateTime?      @map("closed_at")
+  closeReason    String?        @map("close_reason")
+  fireAttempts   Int            @default(0) @map("fire_attempts")
+  policySnapshot Json?          @map("policy_snapshot")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  escrow    Escrow     @relation(fields: [escrowId], references: [id])
+  milestone Milestone? @relation(fields: [milestoneId], references: [id])
+  dispute   Dispute?   @relation(fields: [disputeId], references: [id])
+
+  @@index([status, actAt])
+  @@index([status, remindAt])
+  @@index([escrowId])
+  @@map("deadline")
+}
+
+/// Off-chain "I object" by the client; does not spend the on-chain rejection. Blocks auto-release.
+model ClientObjection {
+  id String @id @default(uuid()) @db.Uuid
+
+  milestoneId  String   @map("milestone_id") @db.Uuid
+  submissionId String   @map("submission_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  reason       String   @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  milestone  Milestone           @relation(fields: [milestoneId], references: [id])
+  submission MilestoneSubmission @relation(fields: [submissionId], references: [id])
+  user       User                @relation(fields: [userId], references: [id])
+
+  @@index([submissionId])
+  @@map("client_objection")
+}
+
+/// Arbiter-approved late evidence; produces snapshot version+1 (old snapshot kept).
+model LateEvidenceException {
+  id String @id @default(uuid()) @db.Uuid
+
+  disputeId           String   @map("dispute_id") @db.Uuid
+  evidenceVersionId   String   @map("evidence_version_id") @db.Uuid
+  approvedById        String   @map("approved_by_id") @db.Uuid // the assigned, ACCEPTED arbiter
+  reason              String   @db.Text
+  resultingSnapshotId String?  @map("resulting_snapshot_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  dispute         Dispute         @relation(fields: [disputeId], references: [id])
+  evidenceVersion EvidenceVersion @relation(fields: [evidenceVersionId], references: [id])
+
+  @@unique([disputeId, evidenceVersionId])
+  @@map("late_evidence_exception")
+}
+
+/// Settlement signer pool (project.md scenario 5: primary misses SLA -> backup).
+model SettlementSignerProfile {
+  id                    String     @id @default(uuid()) @db.Uuid
+  userId                String     @unique @map("user_id") @db.Uuid
+  walletAddress         String     @unique @map("wallet_address") @db.VarChar(42) // EOA holding SETTLEMENT_SIGNER_ROLE
+  tier                  SignerTier
+  active                Boolean    @default(true)
+  onChainRoleVerifiedAt DateTime?  @map("on_chain_role_verified_at")
+  createdAt             DateTime   @default(now()) @map("created_at")
+  updatedAt             DateTime   @updatedAt @map("updated_at")
+
+  user           User                      @relation(fields: [userId], references: [id])
+  authorizations SettlementAuthorization[]
+
+  @@map("settlement_signer_profile")
+}
+
+/// Relayer nonce row. SELECT ... FOR UPDATE before every send (backstop to queue concurrency 1).
+model RelayerAccount {
+  id             String      @id @default(uuid()) @db.Uuid
+  chainId        Int         @map("chain_id")
+  role           RelayerRole
+  address        String      @db.VarChar(42)
+  nextNonce      Int         @map("next_nonce")
+  lastBalanceWei Decimal?    @map("last_balance_wei") @db.Decimal(78, 0)
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  @@unique([chainId, role])
+  @@unique([chainId, address])
+  @@map("relayer_account")
+}

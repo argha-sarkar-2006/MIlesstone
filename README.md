@@ -269,28 +269,39 @@ stateDiagram-v2
 ```
 MIlesstone/
 ├── README.md
+├── CHANGELOG.md
+├── CHANGELOG.json
 ├── CLAUDE.md           # working guide for AI-assisted development
 ├── project.md          # full product & architecture spec (source of truth)
-├── change log.md       # changes, with JSON records
-├── web3/               # Hardhat project
-│   ├── contracts/      # MilestoneEscrow.sol (+ test-only mocks)
-│   ├── test/           # lifecycle, ghosting & revision, 3 dispute tiers, security
-│   ├── scripts/        # deploy.ts, onchain-test.ts
-│   └── hardhat.config.ts
-└── web/                # planned: Next.js app, API, worker, Prisma
+├── backend-design.md   # backend architecture & API design
+├── frontend/           # Vite React TypeScript role dashboards
+│   ├── src/
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+├── backend/            # Next.js API (/api/v1), Prisma/Postgres, BullMQ workers
+│   ├── prisma/
+│   ├── src/
+│   ├── worker/
+│   └── tests/
+└── web3/               # Hardhat project
+    ├── contracts/      # MilestoneEscrow.sol (+ test-only mocks)
+    ├── test/           # lifecycle, ghosting & revision, 3 dispute tiers, security
+    ├── scripts/        # deploy.ts, onchain-test.ts, handover-admin.ts
+    └── hardhat.config.ts
 ```
 
 ## Getting started
 
 ### Frontend dashboards
 
-The React SPA exposes a dedicated entry URL for each dashboard role:
+The React SPA lives in `frontend/` and exposes a dedicated entry URL for each dashboard role:
 
-- Organization admin: `/admin` (for example, `/admin/projects`)
+- Admin: `/admin` (for example, `/admin/projects`)
 - Client: `/client` (for example, `/client/reviews`)
 - Freelancer: `/freelancer` (for example, `/freelancer/submissions`)
 
-Run `npm install` and `npm run dev` from `MIlesstone/`. Each URL opens a fixed role application; the dashboard has no role-switching panel. The frontend uses TypeScript throughout. Each dashboard page has its own route component under `src/roles/{admin,client,freelancer}/pages/<page>/page.tsx`; each role has its own `pages/pageData.ts`. Overview components live under `src/components/admin`, `client`, and `freelancer`; shared layout and presentation components live under `src/components/`.
+Run `npm install` and `npm run dev` from `MIlesstone/frontend/`. Each URL opens a fixed role application; the dashboard has no role-switching panel. The frontend uses TypeScript throughout. Each dashboard page has its own route component under `frontend/src/roles/{admin,client,freelancer}/pages/<page>/page.tsx`; each role has its own `pages/pageData.ts`. Overview components live under `frontend/src/components/admin`, `client`, and `freelancer`; shared layout and presentation components live under `frontend/src/components/`.
 
 The role page folders follow the dashboard sitemap while adapting its proposed Next.js route groups to this repository's Vite React SPA. Shared authentication and operational consoles are outside the three dashboard roles currently included. Pages use local demo records; action dialogs are previews and do not call a backend, payment provider, or smart contract.
 

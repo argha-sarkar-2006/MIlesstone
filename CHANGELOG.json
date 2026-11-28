@@ -3,6 +3,34 @@
   "entries": [
     {
       "date": "2026-11-28",
+      "title": "Backend service, MVP scoping, Tier 3 contract fix, and frontend folder cleanup",
+      "type": "fullstack",
+      "added": [
+        "Next.js App Router API (/api/v1), BullMQ worker processes, Prisma schema/migrations (0001_init through 0004_invariants), seed, and unit test suite under backend/.",
+        "Identity/SIWE/API keys/platform role grants, escrow lifecycle and invitations, evidence quarantine/hashing/extraction/Merkle snapshots, isolated AI review adapter, auto-release eligibility engine, dispute/arbitration/settlement signing, deadline keeper, chain indexer/relayers, audit logging, and webhooks.",
+        "Safe multisig role handover script at web3/scripts/handover-admin.ts."
+      ],
+      "changed": [
+        "Moved Vite React frontend (src/, index.html, package.json, package-lock.json, tsconfig.json, vite.config.js) from repository root into frontend/.",
+        "Removed Organization/Membership/OrganizationBilling tenancy and /orgs/** routes for MVP, scoping escrows directly to creator + EscrowParticipant and per-escrow autoResolveEnabled consent.",
+        "Implemented _validateAllocation in web3/contracts/MilestoneEscrow.sol to enforce exact milestone balance conservation.",
+        "Updated web3/scripts/deploy.ts to wire EVIDENCE_ANCHOR_ROLE and remove the deployer fallback for AUTOMATION_ROLE.",
+        "Updated .gitignore for dist/, .next/, *.tsbuildinfo, and .env.* exclusions, and updated README.md layout and frontend commands."
+      ],
+      "validation": {
+        "frontendTypecheck": "passed",
+        "frontendBuild": "passed",
+        "backendPrismaValidate": "passed",
+        "backendTypecheck": "passed",
+        "backendLint": "passed",
+        "backendUnitTests": "17 passed across 5 files",
+        "backendBuild": "passed",
+        "contractsHardhatTests": "46 passed (run when web3 edits were completed)",
+        "liveDbAndDocker": "not run: Docker/Postgres/Redis services unavailable in offline sandbox"
+      }
+    },
+    {
+      "date": "2026-11-28",
       "title": "Dedicated role page modules",
       "type": "frontend",
       "added": [

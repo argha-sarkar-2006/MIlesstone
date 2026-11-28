@@ -530,9 +530,8 @@ contract MilestoneEscrow is AccessControl, Pausable, ReentrancyGuard, EIP712 {
 
     /// @dev Invariant: freelancer award + client award must equal the frozen milestone balance.
     function _validateAllocation(uint256 frozen, uint256 freelancerAmount, uint256 clientAmount) private pure {
-        // TODO(human): enforce the allocation rule for an arbiter ruling.
-        // Revert with AllocationMismatch() when the split is not valid for the frozen balance.
-        // Consider: exact conservation (no dust left locked, nothing created), and overflow.
-        revert AllocationMismatch();
+        if (freelancerAmount > frozen || clientAmount != frozen - freelancerAmount) {
+            revert AllocationMismatch();
+        }
     }
 }

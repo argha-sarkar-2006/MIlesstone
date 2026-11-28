@@ -1,8 +1,14 @@
 node_modules/
+dist/
+.next/
+*.tsbuildinfo
 artifacts/
 cache/
 typechain-types/
 coverage/
 .env
+.env.*
+!.env.example
 deployments/localhost.json
+npm-debug.log*
 .DS_Store

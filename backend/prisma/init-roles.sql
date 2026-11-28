@@ -1,0 +1,12 @@
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ml_owner') THEN
+    CREATE ROLE ml_owner LOGIN PASSWORD 'ml_owner' BYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ml_app') THEN
+    CREATE ROLE ml_app LOGIN PASSWORD 'ml_app_dev' NOSUPERUSER NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ml_ai') THEN
+    CREATE ROLE ml_ai LOGIN PASSWORD 'ml_ai_dev' NOSUPERUSER NOBYPASSRLS;
+  END IF;
+END $$;
