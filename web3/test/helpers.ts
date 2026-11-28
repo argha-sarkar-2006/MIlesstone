@@ -1,6 +1,6 @@
 import { ethers } from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
-import type { MilestoneEscrow } from "../typechain-types";
+import type { MilestoneEscrow, DisputeResolver, EvidenceRegistry } from "../typechain-types";
 import type { HDNodeWallet } from "ethers";
 
 export const GRACE = 100;
@@ -17,16 +17,19 @@ export enum Resolution { MutualSettlement, HumanArbitration, ObjectiveSilence, R
 
 export async function deployFixture() {
   const [admin, client, freelancer, arbiter, signer, automation, anchor, stranger] = await ethers.getSigners();
-  const Factory = await ethers.getContractFactory("MilestoneEscrow");
-  const escrow = (await Factory.deploy(admin.address, GRACE, NEGOTIATION)) as MilestoneEscrow;
-  await escrow.waitForDeployment();
+  const escrow = (await (await ethers.getContractFactory("MilestoneEscrow")).deploy(admin.address, GRACE)) as unknown as MilestoneEscrow;
+  const escrowAddr = await escrow.getAddress();
+  const resolver = (await (await ethers.getContractFactory("DisputeResolver")).deploy(admin.address, escrowAddr, NEGOTIATION)) as unknown as DisputeResolver;
+  const registry = (await (await ethers.getContractFactory("EvidenceRegistry")).deploy(admin.address, escrowAddr)) as unknown as EvidenceRegistry;
+  await escrow.setDisputeResolver(await resolver.getAddress());
 
-  await escrow.grantRole(await escrow.ARBITER_ROLE(), arbiter.address);
-  await escrow.grantRole(await escrow.SETTLEMENT_SIGNER_ROLE(), signer.address);
   await escrow.grantRole(await escrow.AUTOMATION_ROLE(), automation.address);
-  await escrow.grantRole(await escrow.EVIDENCE_ANCHOR_ROLE(), anchor.address);
+  await resolver.grantRole(await resolver.ARBITER_ROLE(), arbiter.address);
+  await resolver.grantRole(await resolver.SETTLEMENT_SIGNER_ROLE(), signer.address);
+  await resolver.grantRole(await resolver.AUTOMATION_ROLE(), automation.address);
+  await registry.grantRole(await registry.EVIDENCE_ANCHOR_ROLE(), anchor.address);
 
-  return { escrow, admin, client, freelancer, arbiter, signer, automation, anchor, stranger };
+  return { escrow, resolver, registry, admin, client, freelancer, arbiter, signer, automation, anchor, stranger };
 }
 
 /** Create + accept an escrow of 3 milestones (1, 2, 3 ETH). Returns its id (always 0 on a fresh fixture). */
@@ -53,7 +56,7 @@ export async function openNegotiation(f: Awaited<ReturnType<typeof activeEscrow>
 export async function toArbitration(f: Awaited<ReturnType<typeof activeEscrow>>) {
   await openNegotiation(f);
   await time.increase(NEGOTIATION + 1);
-  await f.escrow.connect(f.automation).recordAIReview(f.id, ethers.id("ai-report"), false);
+  await f.resolver.connect(f.automation).recordAIReview(f.id, ethers.id("ai-report"), false);
 }
 
 export interface RulingInput {
@@ -82,14 +85,14 @@ export async function makeRuling(overrides: Partial<RulingInput> = {}): Promise<
   };
 }
 
-async function domain(escrow: MilestoneEscrow) {
+async function domain(escrow: DisputeResolver) {
   const { chainId } = await ethers.provider.getNetwork();
   return { name: "MilestoneLock", version: "1", chainId, verifyingContract: await escrow.getAddress() };
 }
 
 type Signer = HDNodeWallet | Awaited<ReturnType<typeof ethers.getSigners>>[number];
 
-export async function signRuling(escrow: MilestoneEscrow, by: Signer, r: RulingInput) {
+export async function signRuling(escrow: DisputeResolver, by: Signer, r: RulingInput) {
   const types = {
     Ruling: [
       { name: "escrowId", type: "uint256" },
@@ -105,7 +108,7 @@ export async function signRuling(escrow: MilestoneEscrow, by: Signer, r: RulingI
   return by.signTypedData(await domain(escrow), types, r);
 }
 
-export async function signAuthorization(escrow: MilestoneEscrow, by: Signer, r: RulingInput) {
+export async function signAuthorization(escrow: DisputeResolver, by: Signer, r: RulingInput) {
   const digest = await escrow.rulingDigest(r);
   const types = { SettlementAuthorization: [{ name: "rulingDigest", type: "bytes32" }] };
   return by.signTypedData(await domain(escrow), types, { rulingDigest: digest });

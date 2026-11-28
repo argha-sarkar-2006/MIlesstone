@@ -4,7 +4,7 @@
  * Prints the contract address and every transaction hash with a block-explorer link.
  *
  *   npx hardhat run scripts/onchain-test.ts --network sepolia
- * Set EXISTING_CONTRACT=0x... to reuse a deployed contract instead of deploying a new one.
+ * Set EXISTING_CONTRACT=0x... and EXISTING_RESOLVER=0x... to reuse deployed contracts.
  */
 import { ethers, network } from "hardhat";
 import type { ContractTransactionResponse } from "ethers";
@@ -27,17 +27,23 @@ async function main() {
   if (!isLocal && bal < ethers.parseEther("0.01")) throw new Error("Need >= 0.01 test ETH. Use a Sepolia faucet.");
 
   const WORK = 40, REVIEW = 30, GRACE = 30;
-  let escrow;
-  if (process.env.EXISTING_CONTRACT) {
+  let escrow, resolver;
+  if (process.env.EXISTING_CONTRACT && process.env.EXISTING_RESOLVER) {
     escrow = await ethers.getContractAt("MilestoneEscrow", process.env.EXISTING_CONTRACT);
+    resolver = await ethers.getContractAt("DisputeResolver", process.env.EXISTING_RESOLVER);
   } else {
-    const F = await ethers.getContractFactory("MilestoneEscrow");
-    escrow = await F.deploy(client.address, GRACE, 120);
+    escrow = await (await ethers.getContractFactory("MilestoneEscrow")).deploy(client.address, GRACE);
     await escrow.waitForDeployment();
-    console.log(`\nContract deployed: ${await escrow.getAddress()}`);
-    console.log(`Deploy tx hash:    ${escrow.deploymentTransaction()!.hash}`);
-    if (explorer) console.log(`Explorer:          ${explorer}/address/${await escrow.getAddress()}`);
-    await step("grant AUTOMATION_ROLE", escrow.grantRole(await escrow.AUTOMATION_ROLE(), client.address));
+    resolver = await (await ethers.getContractFactory("DisputeResolver")).deploy(client.address, await escrow.getAddress(), 120);
+    await resolver.waitForDeployment();
+    const registry = await (await ethers.getContractFactory("EvidenceRegistry")).deploy(client.address, await escrow.getAddress());
+    await registry.waitForDeployment();
+    for (const [name, c] of [["MilestoneEscrow", escrow], ["DisputeResolver", resolver], ["EvidenceRegistry", registry]] as const) {
+      const a = await c.getAddress();
+      console.log(`\n${name.padEnd(17)} ${a}\n  deploy tx: ${c.deploymentTransaction()!.hash}${explorer ? `\n  ${explorer}/address/${a}` : ""}`);
+    }
+    await step("setDisputeResolver", escrow.setDisputeResolver(await resolver.getAddress()));
+    await step("grant AUTOMATION_ROLE (escrow)", escrow.grantRole(await escrow.AUTOMATION_ROLE(), client.address));
   }
 
   const freelancer = ethers.Wallet.createRandom().connect(ethers.provider);
@@ -68,7 +74,7 @@ async function main() {
   id = await escrow.escrowCount();
   await step("createEscrow (2 milestones)", escrow.createEscrow(freelancer.address, [A, A], WORK, REVIEW, { value: A * 2n }));
   await step("accept (freelancer)", fr.accept(id));
-  await wait(WORK + GRACE + 15);
+  await wait(WORK + Number(await escrow.gracePeriod()) + 15);
   await step("claimRefund (anyone)", escrow.claimRefund(id));
   if ((await escrow.credits(client.address)) < A * 2n) throw new Error("client not credited");
   await step("withdraw (client)", escrow.withdraw());
@@ -81,8 +87,8 @@ async function main() {
   await step("reject #1 (revision)", escrow.reject(id, "needs changes"));
   await step("submitProof (revision)", fr.submitProof(id, "bafy-v2"));
   await step("reject #2 (opens dispute)", escrow.reject(id, "still wrong"));
-  await step("proposeOffer 60% (freelancer)", fr.proposeOffer(id, (A * 6n) / 10n));
-  await step("acceptOffer (client)", escrow.acceptOffer(id));
+  await step("proposeOffer 60% (freelancer)", resolver.connect(freelancer).proposeOffer(id, (A * 6n) / 10n));
+  await step("acceptOffer (client)", resolver.acceptOffer(id));
   await step("withdraw (freelancer)", fr.withdraw());
   await step("withdraw (client)", escrow.withdraw());
 

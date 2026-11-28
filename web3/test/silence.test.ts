@@ -6,7 +6,7 @@ import { AMOUNTS, TOTAL, WORK, REVIEW, GRACE, EscrowStatus, MStatus, Tier, activ
 describe("Timers: ghosting paths and revision", () => {
   describe("freelancer ghosts -> claimRefund", () => {
     it("refunds ALL unreleased funds to the client after deadline + grace; anyone may call", async () => {
-      const { escrow, client, stranger, id } = await loadFixture(activeEscrow);
+      const { escrow, resolver, client, stranger, id } = await loadFixture(activeEscrow);
       await time.increase(WORK + GRACE + 1);
       await expect(escrow.connect(stranger).claimRefund(id)).to.emit(escrow, "Refunded").withArgs(id, client.address, TOTAL, stranger.address);
       expect(await escrow.credits(client.address)).to.equal(TOTAL);
@@ -15,14 +15,14 @@ describe("Timers: ghosting paths and revision", () => {
     });
 
     it("reverts before deadline + grace (inside the grace period)", async () => {
-      const { escrow, id } = await loadFixture(activeEscrow);
+      const { escrow, resolver, id } = await loadFixture(activeEscrow);
       await time.increase(WORK + 1); // past deadline but within grace
       await expect(escrow.claimRefund(id)).to.be.revertedWithCustomError(escrow, "DeadlineNotPassed");
     });
 
     it("after milestone 0 is released, only milestones 1 and 2 are refunded", async () => {
       const f = await loadFixture(activeEscrow);
-      const { escrow, client, freelancer, id } = f;
+      const { escrow, resolver, client, freelancer, id } = f;
       await submit(f);
       await escrow.connect(client).approve(id);
       await time.increase(WORK + GRACE + 1);
@@ -42,7 +42,7 @@ describe("Timers: ghosting paths and revision", () => {
     });
 
     it("cannot refund twice", async () => {
-      const { escrow, id } = await loadFixture(activeEscrow);
+      const { escrow, resolver, id } = await loadFixture(activeEscrow);
       await time.increase(WORK + GRACE + 1);
       await escrow.claimRefund(id);
       await expect(escrow.claimRefund(id)).to.be.revertedWithCustomError(escrow, "WrongEscrowStatus");
@@ -52,7 +52,7 @@ describe("Timers: ghosting paths and revision", () => {
   describe("client ghosts -> autoRelease", () => {
     it("AI pass: pays the freelancer and starts the next milestone", async () => {
       const f = await loadFixture(activeEscrow);
-      const { escrow, automation, freelancer, id } = f;
+      const { escrow, resolver, automation, freelancer, id } = f;
       await submit(f);
       await time.increase(REVIEW + 1);
       await expect(escrow.connect(automation).autoRelease(id, true)).to.emit(escrow, "AutoReleased").withArgs(id, 0, true);
@@ -62,12 +62,12 @@ describe("Timers: ghosting paths and revision", () => {
 
     it("AI fail: freezes the milestone straight into Tier 3 arbitration, no money moves", async () => {
       const f = await loadFixture(activeEscrow);
-      const { escrow, automation, freelancer, client, id } = f;
+      const { escrow, resolver, automation, freelancer, client, id } = f;
       await submit(f);
       await time.increase(REVIEW + 1);
       await escrow.connect(automation).autoRelease(id, false);
       expect((await escrow.getMilestone(id, 0)).status).to.equal(MStatus.Disputed);
-      expect((await escrow.disputes(id, 0)).tier).to.equal(Tier.Arbitration);
+      expect((await resolver.disputes(id, 0)).tier).to.equal(Tier.Arbitration);
       expect(await escrow.credits(freelancer.address)).to.equal(0n);
       expect(await escrow.credits(client.address)).to.equal(0n);
       await expect(escrow.connect(client).approve(id)).to.be.revertedWithCustomError(escrow, "WrongMilestoneStatus");
@@ -75,7 +75,7 @@ describe("Timers: ghosting paths and revision", () => {
 
     it("is automation-only and not before the review deadline", async () => {
       const f = await loadFixture(activeEscrow);
-      const { escrow, automation, stranger, id } = f;
+      const { escrow, resolver, automation, stranger, id } = f;
       await submit(f);
       await expect(escrow.connect(automation).autoRelease(id, true)).to.be.revertedWithCustomError(escrow, "DeadlineNotPassed");
       await time.increase(REVIEW + 1);
@@ -94,7 +94,7 @@ describe("Timers: ghosting paths and revision", () => {
   describe("client rejects", () => {
     it("1st rejection grants one revision with a fresh deadline", async () => {
       const f = await loadFixture(activeEscrow);
-      const { escrow, client, freelancer, id } = f;
+      const { escrow, resolver, client, freelancer, id } = f;
       await submit(f);
       await time.increase(WORK - 10); // near the original deadline
       await expect(escrow.connect(client).reject(id, "fix X")).to.emit(escrow, "RevisionGranted");
@@ -107,13 +107,13 @@ describe("Timers: ghosting paths and revision", () => {
 
     it("2nd rejection opens a Tier 1 dispute and freezes the milestone", async () => {
       const f = await loadFixture(activeEscrow);
-      const { escrow, client, id } = f;
+      const { escrow, resolver, client, id } = f;
       await submit(f);
       await escrow.connect(client).reject(id, "1");
       await submit(f);
-      await expect(escrow.connect(client).reject(id, "2")).to.emit(escrow, "DisputeOpened").withArgs(id, 0, Tier.Negotiation);
+      await expect(escrow.connect(client).reject(id, "2")).to.emit(resolver, "DisputeOpened").withArgs(id, 0, Tier.Negotiation);
       expect((await escrow.getMilestone(id, 0)).status).to.equal(MStatus.Disputed);
-      expect((await escrow.disputes(id, 0)).tier).to.equal(Tier.Negotiation);
+      expect((await resolver.disputes(id, 0)).tier).to.equal(Tier.Negotiation);
     });
 
     it("a freelancer who misses the revision deadline can be refunded", async () => {
