@@ -43,6 +43,9 @@ async function runCoreBootChecks(): Promise<{
   let anchorDisabled = false;
 
   for (const dep of deployments) {
+    // Retired single-contract deployments (no resolver, closed to new escrows) must not flip the
+    // global automation / anchor switches off for the live deployment.
+    if (!dep.disputeResolverAddress && !dep.acceptsNewEscrows) continue;
     // Legacy single-contract deployments (no resolver registered) are skipped: their ABI differs.
     if (dep.disputeResolverAddress) {
       const meta = await readContractBootMetadata({
