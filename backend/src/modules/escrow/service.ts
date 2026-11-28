@@ -708,7 +708,7 @@ export async function prepareClientDecision(
   }
 
   const snap = await readEscrowSnapshot(
-    { address: getAddress(ms.escrow.deployment.address) },
+    ms.escrow.deployment,
     BigInt(toMoneyString(ms.escrow.onChainEscrowId))
   );
   const chainMs = snap.milestones[ms.index];
@@ -838,7 +838,7 @@ export async function getEscrowLiveChain(ctx: Ctx, tx: Tx, escrowId: string) {
   }
   const dep = await getDeploymentOrThrow(tx, escrow.deploymentId);
   const snap = await readEscrowSnapshot(
-    { address: getAddress(dep.address) },
+    dep,
     BigInt(toMoneyString(escrow.onChainEscrowId))
   );
   return JSON.parse(

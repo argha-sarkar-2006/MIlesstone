@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { ActorType, SnapshotPurpose } from "@prisma/client";
+import type { ActorType, ContractDeployment, SnapshotPurpose } from "@prisma/client";
+import type { Hex } from "viem";
+import { evidenceRegistryAbi } from "../../generated/evidenceRegistry";
 import type { Ctx, Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
 import { toMoneyString } from "../../shared/money";
 import { enqueue } from "../../shared/outbox/enqueue";
 import { DedupeKeys, JOB_NAMES, QUEUES } from "../../shared/queue/names";
 import { record as auditRecord } from "../audit";
+import { getPublicClient, registryAddress } from "../blockchain";
 import { buildEvidenceMerkleTree, type ManifestEvidenceItem } from "./manifest";
 import {
   createEvidenceDownloadUrl,
@@ -183,12 +186,27 @@ export async function getEvidenceVersionMetadata(ctx: Ctx, tx: Tx, versionId: st
   const version = await tx.evidenceVersion.findUnique({
     where: { id: versionId },
     include: {
-      evidence: { include: { escrow: { include: { participants: true } } } },
+      evidence: {
+        include: {
+          escrow: { include: { participants: true, deployment: true } },
+          milestone: { select: { index: true, evidenceRoot: true } },
+        },
+      },
       uploadedBy: { select: { id: true, name: true, email: true } },
     },
   });
   if (!version) throw new ApiError("NOT_FOUND", "Evidence version not found");
   void ctx;
+
+  const { escrow, milestone } = version.evidence;
+  const onChainAnchoredRoot =
+    escrow.deployment && escrow.onChainEscrowId !== null && milestone
+      ? await readAnchoredEvidenceRoot(
+          escrow.deployment,
+          BigInt(toMoneyString(escrow.onChainEscrowId)),
+          milestone.index
+        )
+      : null;
 
   return {
     id: version.id,
@@ -201,7 +219,33 @@ export async function getEvidenceVersionMetadata(ctx: Ctx, tx: Tx, versionId: st
     suspicious: version.suspicious,
     uploadedBy: version.uploadedBy,
     createdAt: version.createdAt.toISOString(),
+    // Milestone's latest anchored Merkle root: DB copy (from EvidenceAnchored) and the live
+    // EvidenceRegistry.evidenceRoots(id, i) value (null if unregistered/unreadable).
+    milestoneEvidenceRoot: milestone?.evidenceRoot ?? null,
+    onChainAnchoredRoot,
   };
+}
+
+const ZERO_ROOT = ("0x" + "0".repeat(64)) as Hex;
+
+/** EvidenceRegistry.evidenceRoots(id, milestoneIndex); null when no registry, nothing anchored, or RPC fails. */
+async function readAnchoredEvidenceRoot(
+  dep: ContractDeployment,
+  onChainEscrowId: bigint,
+  milestoneIndex: number
+): Promise<Hex | null> {
+  if (!dep.evidenceRegistryAddress) return null;
+  try {
+    const root = await getPublicClient().readContract({
+      address: registryAddress(dep),
+      abi: evidenceRegistryAbi,
+      functionName: "evidenceRoots",
+      args: [onChainEscrowId, BigInt(milestoneIndex)],
+    });
+    return root === ZERO_ROOT ? null : root;
+  } catch {
+    return null;
+  }
 }
 
 export async function getEvidenceDownloadUrl(

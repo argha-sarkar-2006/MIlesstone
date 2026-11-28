@@ -9,7 +9,9 @@ import {
   authorizationTypes,
   computeAuthorizationDigest,
   DisputeTierOn,
+  eip712Target,
   hasOnchainRole,
+  isDr1Deployment,
   milestoneLockDomain,
   MilestoneStatusOn,
   readEscrowSnapshot,
@@ -17,6 +19,7 @@ import {
   readUsedNonce,
   recoverAuthorizationSigner,
   recoverRulingSigner,
+  resolverAddress,
   type RulingTypedMessage,
 } from "../blockchain";
 
@@ -41,7 +44,10 @@ async function buildVerificationChecklist(tx: Tx, instructionId: string, signerU
   }
   const decision = instr.decision;
   const dep = instr.escrow.deployment;
-  const depAddr = getAddress(dep.address);
+  // Split deployment: rulings, nonces, digests and the ARBITER role live on the DisputeResolver,
+  // which is also the EIP-712 verifyingContract.
+  const resolver = resolverAddress(dep);
+  const domainTarget = eip712Target(dep);
 
   const rulingMsg: RulingTypedMessage = {
     escrowId: BigInt(toMoneyString(decision.rulingEscrowId)),
@@ -55,20 +61,20 @@ async function buildVerificationChecklist(tx: Tx, instructionId: string, signerU
   };
 
   const [snap, nonceUsed, contractRulingDigest] = await Promise.all([
-    readEscrowSnapshot({ address: depAddr }, rulingMsg.escrowId),
-    readUsedNonce(depAddr, rulingMsg.nonce),
-    readRulingDigestOnChain(depAddr, rulingMsg),
+    readEscrowSnapshot(dep, rulingMsg.escrowId),
+    readUsedNonce(resolver, rulingMsg.nonce),
+    readRulingDigestOnChain(resolver, rulingMsg),
   ]);
 
   const recoveredArbiter = decision.arbiterSignature
     ? await recoverRulingSigner(
-        { chainId: dep.chainId, address: depAddr },
+        domainTarget,
         rulingMsg,
         decision.arbiterSignature as Hex
       ).catch(() => null)
     : null;
   const arbiterHasRole = recoveredArbiter
-    ? await hasOnchainRole(depAddr, "ARBITER", recoveredArbiter)
+    ? await hasOnchainRole(resolver, "ARBITER", recoveredArbiter)
     : false;
 
   const isParty = instr.escrow.participants.some((p) => p.userId === signerUserId);
@@ -184,7 +190,7 @@ export async function getSignerTypedData(ctx: Ctx, tx: Tx, instructionId: string
   }
 
   return {
-    domain: milestoneLockDomain({ chainId: dep.chainId, address: getAddress(dep.address) }),
+    domain: milestoneLockDomain(eip712Target(dep)),
     types: authorizationTypes,
     primaryType: "SettlementAuthorization" as const,
     message: { rulingDigest: decision.rulingDigest as Hex },
@@ -227,7 +233,7 @@ export async function authorizeSettlement(
   );
 
   const recovered = await recoverAuthorizationSigner(
-    { chainId: dep.chainId, address: getAddress(dep.address) },
+    eip712Target(dep),
     decision.rulingDigest as Hex,
     signature
   ).catch(() => null);
@@ -242,7 +248,7 @@ export async function authorizeSettlement(
     throw new ApiError("CONFLICT_OF_INTEREST", "Signer conflicts with arbiter, party, or creator");
   }
 
-  const holdsRole = await hasOnchainRole(getAddress(dep.address), "SETTLEMENT_SIGNER", recovered);
+  const holdsRole = await hasOnchainRole(resolverAddress(dep), "SETTLEMENT_SIGNER", recovered);
   if (!holdsRole) {
     throw new ApiError("SIGNER_NOT_AUTHORIZED", "Recovered signer lacks SETTLEMENT_SIGNER_ROLE");
   }
@@ -253,7 +259,7 @@ export async function authorizeSettlement(
   }
 
   const authDigest = computeAuthorizationDigest(
-    { chainId: dep.chainId, address: getAddress(dep.address) },
+    eip712Target(dep),
     decision.rulingDigest as Hex
   );
 
@@ -441,10 +447,25 @@ export async function getSettlementExecutionBundle(ctx: Ctx, tx: Tx, settlementI
   if (!["AUTHORIZED", "SUBMITTED", "CONFIRMED"].includes(instr.status) || !instr.authorizations[0]) {
     throw new ApiError("INVALID_STATE", "Settlement instruction is not authorized yet");
   }
+  const dep = instr.escrow.deployment;
+  if (isDr1Deployment(dep)) {
+    throw new ApiError(
+      "FEATURE_DISABLED",
+      "resolveDispute always reverts on this legacy deployment (DR-1); settlement execution is disabled."
+    );
+  }
   const d = instr.decision;
+  // resolveDispute lives on the DisputeResolver; pre-check its global nonce so a spent ruling
+  // is not handed out for (re)submission.
+  const resolver = resolverAddress(dep);
+  const nonce = BigInt(toMoneyString(d.nonce));
+  if (await readUsedNonce(resolver, nonce)) {
+    throw new ApiError("NONCE_USED", "Ruling nonce already used on-chain; settlement already executed");
+  }
   return {
-    contract: getAddress(instr.escrow.deployment.address),
-    chainId: instr.escrow.deployment.chainId,
+    contract: resolver,
+    functionName: "resolveDispute" as const,
+    chainId: dep.chainId,
     ruling: {
       escrowId: toMoneyString(d.rulingEscrowId),
       milestoneId: d.rulingMilestoneId.toString(),

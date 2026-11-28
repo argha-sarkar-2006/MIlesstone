@@ -11,6 +11,7 @@ import { record as auditRecord } from "../audit";
 import {
   computeRulingDigest,
   DisputeTierOn,
+  eip712Target,
   hasOnchainRole,
   milestoneLockDomain,
   MilestoneStatusOn,
@@ -18,6 +19,7 @@ import {
   readRulingDigestOnChain,
   readUsedNonce,
   recoverRulingSigner,
+  resolverAddress,
   rulingTypes,
   type RulingTypedMessage,
 } from "../blockchain";
@@ -242,7 +244,7 @@ export async function acceptArbiterCase(
   const dep = assignment.dispute.escrow.deployment;
   if (dep) {
     const holdsRole = await hasOnchainRole(
-      getAddress(dep.address),
+      resolverAddress(dep),
       "ARBITER",
       getAddress(assignment.arbiterProfile.walletAddress)
     );
@@ -482,7 +484,7 @@ export async function draftArbitrationDecision(
   }
 
   const snap = await readEscrowSnapshot(
-    { address: getAddress(dep.address) },
+    dep,
     BigInt(toMoneyString(dispute.escrow.onChainEscrowId))
   );
   const chainMs = snap.milestones[dispute.milestoneIndex];
@@ -520,7 +522,7 @@ export async function draftArbitrationDecision(
   const { randomUUID } = await import("node:crypto");
   const decisionId = randomUUID();
   const nonce = BigInt(keccak256(toBytes(`ruling.${decisionId}`)));
-  const nonceUsed = await readUsedNonce(getAddress(dep.address), nonce);
+  const nonceUsed = await readUsedNonce(resolverAddress(dep), nonce);
   if (nonceUsed) {
     throw new ApiError("NONCE_USED", "Generated ruling nonce already used on-chain; retry draft");
   }
@@ -557,11 +559,8 @@ export async function draftArbitrationDecision(
     resolutionType: 1,
   };
 
-  const localDigest = computeRulingDigest(
-    { chainId: dep.chainId, address: getAddress(dep.address) },
-    rulingMsg
-  );
-  const contractDigest = await readRulingDigestOnChain(getAddress(dep.address), rulingMsg);
+  const localDigest = computeRulingDigest(eip712Target(dep), rulingMsg);
+  const contractDigest = await readRulingDigestOnChain(resolverAddress(dep), rulingMsg);
   if (localDigest.toLowerCase() !== contractDigest.toLowerCase()) {
     throw new ApiError("INTERNAL", "Local EIP-712 rulingDigest does not match contract view");
   }
@@ -582,7 +581,7 @@ export async function draftArbitrationDecision(
       freelancerAmount: toDecimal(input.freelancerAmountWei),
       clientAmount: toDecimal(clientAmount),
       chainId: dep.chainId,
-      verifyingContract: dep.address.toLowerCase(),
+      verifyingContract: resolverAddress(dep).toLowerCase(),
       rulingEscrowId: toDecimal(rulingMsg.escrowId),
       rulingMilestoneId: dispute.milestoneIndex,
       rulingDocument,
@@ -596,7 +595,7 @@ export async function draftArbitrationDecision(
     },
   });
 
-  const domain = milestoneLockDomain({ chainId: dep.chainId, address: getAddress(dep.address) });
+  const domain = milestoneLockDomain(eip712Target(dep));
   return {
     decisionId,
     rulingHash,
@@ -660,7 +659,7 @@ export async function signArbitrationDecision(
   };
 
   const recovered = await recoverRulingSigner(
-    { chainId: dep.chainId, address: getAddress(dep.address) },
+    eip712Target(dep),
     rulingMsg,
     input.signature
   ).catch(() => null);
@@ -672,19 +671,19 @@ export async function signArbitrationDecision(
     throw new ApiError("SIGNATURE_INVALID", "Arbiter EIP-712 signature does not match assigned arbiter");
   }
 
-  const holdsRole = await hasOnchainRole(getAddress(dep.address), "ARBITER", recovered);
+  const holdsRole = await hasOnchainRole(resolverAddress(dep), "ARBITER", recovered);
   if (!holdsRole) {
     throw new ApiError("SIGNER_NOT_AUTHORIZED", "Recovered address lacks ARBITER_ROLE on-chain");
   }
 
   const snap = await readEscrowSnapshot(
-    { address: getAddress(dep.address) },
+    dep,
     BigInt(toMoneyString(decision.rulingEscrowId))
   );
   if (snap.dispute?.tier !== DisputeTierOn.Arbitration) {
     throw new ApiError("CHAIN_PRECONDITION_FAILED", "Dispute is not in Arbitration tier");
   }
-  if (await readUsedNonce(getAddress(dep.address), rulingMsg.nonce)) {
+  if (await readUsedNonce(resolverAddress(dep), rulingMsg.nonce)) {
     throw new ApiError("NONCE_USED", "Ruling nonce already used");
   }
   const minSignerWindow = BigInt(process.env.MIN_SIGNER_WINDOW_SECONDS ?? 600);

@@ -2,7 +2,7 @@ import { getAddress } from "viem";
 import { z } from "zod";
 import { route } from "@/shared/http/route";
 import { ApiError } from "@/shared/http/errors";
-import { getDefaultDeployment, hasOnchainRole } from "@/modules/blockchain";
+import { getDefaultDeployment, hasDeploymentRole } from "@/modules/blockchain";
 
 const Input = z.object({
   grantId: z.string().uuid(),
@@ -21,13 +21,18 @@ export const POST = route(
       throw new ApiError("WALLET_NOT_LINKED", "Grant wallet must be SIWE-linked by the user");
     }
     const dep = await getDefaultDeployment(tx);
-    const hasRole = await hasOnchainRole(
-      getAddress(dep.address),
-      "SETTLEMENT_SIGNER",
-      getAddress(grant.walletAddress)
-    );
+    // SETTLEMENT_SIGNER_ROLE lives on the DisputeResolver.
+    const hasRole = await hasDeploymentRole(dep, "SETTLEMENT_SIGNER", getAddress(grant.walletAddress));
     if (!hasRole) {
       throw new ApiError("SIGNER_NOT_AUTHORIZED", "Wallet does not hold SETTLEMENT_SIGNER_ROLE on-chain");
+    }
+    // Separation of duties: the settlement signer key must differ from every arbiter key.
+    const [isArbiterOnChain, arbiterProfile] = await Promise.all([
+      hasDeploymentRole(dep, "ARBITER", getAddress(grant.walletAddress)),
+      tx.arbiterProfile.findFirst({ where: { walletAddress: grant.walletAddress } }),
+    ]);
+    if (isArbiterOnChain || arbiterProfile) {
+      throw new ApiError("CONFLICT_OF_INTEREST", "Settlement signer wallet must differ from any arbiter wallet");
     }
     return tx.settlementSignerProfile.create({
       data: {

@@ -1,4 +1,4 @@
-import { getAddress } from "viem";
+import { getAddress, type Address } from "viem";
 import type { Ctx, Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
 import { encodeCursor } from "../../shared/http/pagination";
@@ -8,7 +8,11 @@ import {
   DisputeTierOn,
   MilestoneStatusOn,
   prepareUserTx,
+  readDispute,
   readEscrowSnapshot,
+  resolverAddress,
+  ResolutionTypeOn,
+  type OnChainDispute,
 } from "../blockchain";
 
 export async function requestFreelancerDispute(
@@ -101,6 +105,22 @@ export async function listDisputes(
   return { items, nextCursor };
 }
 
+/** JSON-safe view of `DisputeResolver.disputes(id, i)` (bigints as decimal strings). */
+function serializeOnChainDispute(resolver: Address, d: OnChainDispute) {
+  return {
+    contract: resolver,
+    tier: DisputeTierOn[d.tier],
+    negotiationEndUnix: d.negotiationEnd.toString(),
+    hasOffer: d.hasOffer,
+    offerBy: d.hasOffer ? d.offerBy : null,
+    offerFreelancerWei: d.offerFreelancer.toString(),
+    aiEligible: d.aiEligible,
+    aiReportHash: d.aiReportHash,
+    rulingHash: d.rulingHash,
+    resolution: d.tier === DisputeTierOn.Settled ? ResolutionTypeOn[d.resolution] : null,
+  };
+}
+
 export async function getDisputeDetail(ctx: Ctx, tx: Tx, disputeId: string) {
   void ctx;
   const dispute = await tx.dispute.findUnique({
@@ -110,10 +130,30 @@ export async function getDisputeDetail(ctx: Ctx, tx: Tx, disputeId: string) {
       assignments: { orderBy: { offeredAt: "desc" } },
       evidenceSnapshots: { orderBy: { version: "desc" } },
       aiReviews: { orderBy: { attempt: "desc" } },
+      escrow: { select: { onChainEscrowId: true, deployment: true } },
     },
   });
   if (!dispute) throw new ApiError("NOT_FOUND", "Dispute not found");
-  return dispute;
+  const { escrow, ...row } = dispute;
+
+  // On-chain dispute record lives on the DisputeResolver (not the vault). Best-effort: an RPC
+  // failure or a deployment without a resolver must not break the DB-backed detail view.
+  let onChain: ReturnType<typeof serializeOnChainDispute> | null = null;
+  let onChainError: string | null = null;
+  if (escrow.deployment?.disputeResolverAddress && escrow.onChainEscrowId !== null) {
+    try {
+      const resolver = resolverAddress(escrow.deployment);
+      const d = await readDispute(
+        resolver,
+        BigInt(toMoneyString(escrow.onChainEscrowId)),
+        dispute.milestoneIndex
+      );
+      onChain = serializeOnChainDispute(resolver, d);
+    } catch (err) {
+      onChainError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  return { ...row, onChain, onChainError };
 }
 
 export async function prepareProposeOffer(
@@ -127,7 +167,7 @@ export async function prepareProposeOffer(
   const dispute = await tx.dispute.findUnique({
     where: { id: disputeId },
     include: {
-      escrow: { include: { participants: true } },
+      escrow: { include: { participants: true, deployment: true } },
       milestone: true,
     },
   });
@@ -143,8 +183,12 @@ export async function prepareProposeOffer(
     throw new ApiError("VALIDATION_FAILED", "Offer exceeds milestone amount");
   }
 
+  // Vault state + the dispute record from the DisputeResolver (deployment row carries its address).
   const snap = await readEscrowSnapshot(
-    { address: getAddress(dispute.escrow.contractAddress!) },
+    {
+      address: getAddress(dispute.escrow.contractAddress!),
+      disputeResolverAddress: dispute.escrow.deployment?.disputeResolverAddress ?? null,
+    },
     BigInt(toMoneyString(dispute.escrow.onChainEscrowId))
   );
   if (
@@ -181,7 +225,9 @@ export async function prepareAcceptOffer(
   const userId = ctx.actor.userId;
   const offer = await tx.disputeOffer.findUnique({
     where: { id: offerId },
-    include: { dispute: { include: { escrow: { include: { participants: true } } } } },
+    include: {
+      dispute: { include: { escrow: { include: { participants: true, deployment: true } } } },
+    },
   });
   if (!offer || offer.disputeId !== disputeId) {
     throw new ApiError("NOT_FOUND", "Offer not found");
@@ -199,8 +245,12 @@ export async function prepareAcceptOffer(
     throw new ApiError("WALLET_MISMATCH", "Wallet must match participant");
   }
 
+  // Vault state + the dispute record from the DisputeResolver (deployment row carries its address).
   const snap = await readEscrowSnapshot(
-    { address: getAddress(dispute.escrow.contractAddress!) },
+    {
+      address: getAddress(dispute.escrow.contractAddress!),
+      disputeResolverAddress: dispute.escrow.deployment?.disputeResolverAddress ?? null,
+    },
     BigInt(toMoneyString(dispute.escrow.onChainEscrowId))
   );
   if (

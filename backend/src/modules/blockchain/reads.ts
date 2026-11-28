@@ -1,4 +1,5 @@
 import { getAddress, type Address, type Hex } from "viem";
+import { disputeResolverAbi } from "../../generated/disputeResolver";
 import { milestoneEscrowAbi } from "../../generated/milestoneEscrow";
 import { getPublicClient } from "./clients";
 import type { RulingTypedMessage } from "./eip712";
@@ -53,8 +54,8 @@ export type EscrowSnapshot = {
     status: MilestoneStatusOn;
     rejections: number;
     proofCid: string;
-    evidenceRoot: Hex;
   }[];
+  /** Dispute record for the current milestone, read from the DisputeResolver. */
   dispute?: {
     tier: DisputeTierOn;
     negotiationEnd: bigint;
@@ -68,8 +69,14 @@ export type EscrowSnapshot = {
   };
 };
 
+/**
+ * Vault state (escrow, milestones, paused) plus the current milestone's dispute from the
+ * DisputeResolver. `dep.address` is the vault. Pass `disputeResolverAddress` (the
+ * ContractDeployment row works as-is); if absent, the resolver is read from the vault's
+ * `disputeResolver()` view.
+ */
 export async function readEscrowSnapshot(
-  dep: { address: Address },
+  dep: { address: string; disputeResolverAddress?: string | null },
   chainEscrowId: bigint,
   at?: bigint
 ): Promise<EscrowSnapshot> {
@@ -78,11 +85,14 @@ export async function readEscrowSnapshot(
   const contractAddr = getAddress(dep.address);
   const c = { address: contractAddr, abi: milestoneEscrowAbi, blockNumber } as const;
 
-  const [block, paused, rawEscrow, rawMilestones] = await Promise.all([
+  const [block, paused, rawEscrow, rawMilestones, resolverAddr] = await Promise.all([
     client.getBlock({ blockNumber }),
     client.readContract({ ...c, functionName: "paused" }),
     client.readContract({ ...c, functionName: "escrows", args: [chainEscrowId] }),
     client.readContract({ ...c, functionName: "getMilestones", args: [chainEscrowId] }),
+    dep.disputeResolverAddress
+      ? Promise.resolve(getAddress(dep.disputeResolverAddress))
+      : client.readContract({ ...c, functionName: "disputeResolver" }).then((a) => getAddress(a as Address)),
   ]);
 
   const e = rawEscrow as unknown as {
@@ -95,23 +105,7 @@ export async function readEscrowSnapshot(
     total: bigint;
   };
 
-  const rawDispute = await client.readContract({
-    ...c,
-    functionName: "disputes",
-    args: [chainEscrowId, BigInt(e.current)],
-  });
-
-  const d = rawDispute as unknown as readonly [
-    number,
-    bigint,
-    Address,
-    bigint,
-    boolean,
-    boolean,
-    Hex,
-    Hex,
-    number,
-  ];
+  const dispute = await readDispute(resolverAddr, chainEscrowId, Number(e.current), blockNumber);
 
   const milestones = (
     rawMilestones as unknown as {
@@ -121,7 +115,6 @@ export async function readEscrowSnapshot(
       status: number;
       rejections: number;
       proofCid: string;
-      evidenceRoot: Hex;
     }[]
   ).map((m) => ({
     amount: BigInt(m.amount),
@@ -130,7 +123,6 @@ export async function readEscrowSnapshot(
     status: Number(m.status) as MilestoneStatusOn,
     rejections: Number(m.rejections),
     proofCid: m.proofCid,
-    evidenceRoot: m.evidenceRoot,
   }));
 
   return {
@@ -147,30 +139,72 @@ export async function readEscrowSnapshot(
       total: BigInt(e.total),
     },
     milestones,
-    dispute: {
-      tier: Number(d[0]) as DisputeTierOn,
-      negotiationEnd: BigInt(d[1]),
-      offerBy: getAddress(d[2]),
-      offerFreelancer: BigInt(d[3]),
-      hasOffer: Boolean(d[4]),
-      aiEligible: Boolean(d[5]),
-      aiReportHash: d[6],
-      rulingHash: d[7],
-      resolution: Number(d[8]) as ResolutionTypeOn,
-    },
+    dispute,
   };
 }
 
-export async function readContractBootMetadata(address: Address) {
+export type OnChainDispute = NonNullable<EscrowSnapshot["dispute"]>;
+
+/**
+ * `disputes(id, milestoneIndex)` on the DisputeResolver (the vault no longer stores disputes).
+ * Pass `resolverAddress(dep)`. An undisputed milestone returns tier `None`.
+ */
+export async function readDispute(
+  resolver: Address,
+  chainEscrowId: bigint,
+  milestoneIndex: number,
+  blockNumber?: bigint
+): Promise<OnChainDispute> {
+  const raw = await getPublicClient().readContract({
+    address: getAddress(resolver),
+    abi: disputeResolverAbi,
+    ...(blockNumber !== undefined ? { blockNumber } : {}),
+    functionName: "disputes",
+    args: [chainEscrowId, BigInt(milestoneIndex)],
+  });
+  const d = raw as unknown as readonly [number, bigint, Address, bigint, boolean, boolean, Hex, Hex, number];
+  return {
+    tier: Number(d[0]) as DisputeTierOn,
+    negotiationEnd: BigInt(d[1]),
+    offerBy: getAddress(d[2]),
+    offerFreelancer: BigInt(d[3]),
+    hasOffer: Boolean(d[4]),
+    aiEligible: Boolean(d[5]),
+    aiReportHash: d[6],
+    rulingHash: d[7],
+    resolution: Number(d[8]) as ResolutionTypeOn,
+  };
+}
+
+/** `paused()` on the DisputeResolver: proposeOffer/acceptOffer/recordAIReview/resolveDispute are whenNotPaused there. */
+export async function readResolverPaused(resolver: Address): Promise<boolean> {
+  const res = await getPublicClient().readContract({
+    address: getAddress(resolver),
+    abi: disputeResolverAbi,
+    functionName: "paused",
+  });
+  return Boolean(res);
+}
+
+/**
+ * Boot metadata for a split deployment: `gracePeriod` + `paused` from the vault;
+ * `negotiationWindow`, `eip712Domain` and `paused` from the DisputeResolver (the EIP-712
+ * verifyingContract). `vaultDisputeResolver` is the resolver the vault is wired to, so callers
+ * can check it matches `addrs.resolver`.
+ */
+export async function readContractBootMetadata(addrs: { vault: Address; resolver: Address }) {
   const client = getPublicClient();
-  const contractAddr = getAddress(address);
-  const c = { address: contractAddr, abi: milestoneEscrowAbi } as const;
-  const [gracePeriod, negotiationWindow, domain, paused] = await Promise.all([
-    client.readContract({ ...c, functionName: "gracePeriod" }),
-    client.readContract({ ...c, functionName: "negotiationWindow" }),
-    client.readContract({ ...c, functionName: "eip712Domain" }),
-    client.readContract({ ...c, functionName: "paused" }),
-  ]);
+  const v = { address: getAddress(addrs.vault), abi: milestoneEscrowAbi } as const;
+  const r = { address: getAddress(addrs.resolver), abi: disputeResolverAbi } as const;
+  const [gracePeriod, paused, vaultDisputeResolver, negotiationWindow, domain, resolverPaused] =
+    await Promise.all([
+      client.readContract({ ...v, functionName: "gracePeriod" }),
+      client.readContract({ ...v, functionName: "paused" }),
+      client.readContract({ ...v, functionName: "disputeResolver" }),
+      client.readContract({ ...r, functionName: "negotiationWindow" }),
+      client.readContract({ ...r, functionName: "eip712Domain" }),
+      client.readContract({ ...r, functionName: "paused" }),
+    ]);
   const d = domain as unknown as readonly [Hex, string, string, bigint, Address, Hex, bigint[]];
   return {
     gracePeriodSec: Number(gracePeriod),
@@ -179,7 +213,9 @@ export async function readContractBootMetadata(address: Address) {
     eip712Version: d[2],
     eip712ChainId: Number(d[3]),
     verifyingContract: getAddress(d[4]),
+    vaultDisputeResolver: getAddress(vaultDisputeResolver as Address),
     paused: Boolean(paused),
+    resolverPaused: Boolean(resolverPaused),
   };
 }
 
@@ -194,25 +230,27 @@ export async function readCredits(address: Address, account: Address): Promise<b
   return BigInt(res as unknown as bigint);
 }
 
-export async function readUsedNonce(address: Address, nonce: bigint): Promise<boolean> {
+/** `usedNonces(nonce)` on the DisputeResolver: pass `resolverAddress(dep)`, not the vault. */
+export async function readUsedNonce(resolver: Address, nonce: bigint): Promise<boolean> {
   const client = getPublicClient();
   const res = await client.readContract({
-    address: getAddress(address),
-    abi: milestoneEscrowAbi,
+    address: getAddress(resolver),
+    abi: disputeResolverAbi,
     functionName: "usedNonces",
     args: [nonce],
   });
   return Boolean(res);
 }
 
+/** `rulingDigest(ruling)` on the DisputeResolver: pass `resolverAddress(dep)`, not the vault. */
 export async function readRulingDigestOnChain(
-  address: Address,
+  resolver: Address,
   ruling: RulingTypedMessage
 ): Promise<Hex> {
   const client = getPublicClient();
   const res = await client.readContract({
-    address: getAddress(address),
-    abi: milestoneEscrowAbi,
+    address: getAddress(resolver),
+    abi: disputeResolverAbi,
     functionName: "rulingDigest",
     args: [ruling],
   });

@@ -1,6 +1,7 @@
 import {
   encodeFunctionData,
   getAddress,
+  type Abi,
   type Address,
   type Hex,
 } from "viem";
@@ -9,10 +10,11 @@ import type { Ctx, Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
 import { toDecimal, toMoneyString } from "../../shared/money";
 import { addSeconds } from "../../shared/time";
+import { disputeResolverAbi } from "../../generated/disputeResolver";
 import { milestoneEscrowAbi } from "../../generated/milestoneEscrow";
 import { record as auditRecord } from "../audit";
 import { getPublicClient } from "./clients";
-import { getDeploymentOrThrow } from "./deployments";
+import { deploymentAddresses, getDeploymentOrThrow, resolverAddress } from "./deployments";
 import { extractContractErrorName, mapContractErrorToApiCode } from "./errors";
 import { readEscrowSnapshot } from "./reads";
 
@@ -68,17 +70,23 @@ export async function prepareUserTx(
   }
   const dep = await getDeploymentOrThrow(tx, params.deploymentId);
   const from = getAddress(params.walletAddress);
-  const to = getAddress(dep.address as Address);
+  // Tier 1 negotiation lives on the DisputeResolver; every other user call targets the vault.
+  const onResolver = params.functionName === "proposeOffer" || params.functionName === "acceptOffer";
+  const to = onResolver ? resolverAddress(dep) : getAddress(dep.address as Address);
+  const abi: Abi = onResolver ? disputeResolverAbi : milestoneEscrowAbi;
   const value = params.valueWei ?? 0n;
 
   if (!params.skipPauseCheck && params.action !== "WITHDRAW") {
     const paused = await getPublicClient().readContract({
       address: to,
-      abi: milestoneEscrowAbi,
+      abi,
       functionName: "paused",
     });
     if (paused) {
-      throw new ApiError("CONTRACT_PAUSED", "Escrow contract is currently paused");
+      throw new ApiError(
+        "CONTRACT_PAUSED",
+        onResolver ? "Dispute resolver contract is currently paused" : "Escrow contract is currently paused"
+      );
     }
   }
 
@@ -102,7 +110,7 @@ export async function prepareUserTx(
   }
 
   const data = encodeFunctionData({
-    abi: milestoneEscrowAbi,
+    abi,
     functionName: params.functionName as never,
     args: params.args as never,
   });
@@ -112,7 +120,7 @@ export async function prepareUserTx(
     await getPublicClient().simulateContract({
       account: from,
       address: to,
-      abi: milestoneEscrowAbi,
+      abi,
       functionName: params.functionName as never,
       args: params.args as never,
       value,
@@ -120,7 +128,7 @@ export async function prepareUserTx(
     gasEstimate = await getPublicClient().estimateContractGas({
       account: from,
       address: to,
-      abi: milestoneEscrowAbi,
+      abi,
       functionName: params.functionName as never,
       args: params.args as never,
       value,
@@ -215,6 +223,12 @@ export async function submitUserTx(ctx: Ctx, tx: Tx, intentId: string, txHash: H
     throw new ApiError("INVALID_STATE", `Intent cannot be submitted from status ${intent.status}`);
   }
 
+  // The prepared `to` must be one of the deployment's contracts (vault, resolver or registry).
+  const allowedTo = new Set(deploymentAddresses(intent.deployment).map((a) => a.toLowerCase()));
+  if (!allowedTo.has(intent.toAddress.toLowerCase())) {
+    throw new ApiError("TX_MISMATCH", "Prepared intent does not target a contract of its deployment");
+  }
+
   const client = getPublicClient();
   let chainTx: Awaited<ReturnType<typeof client.getTransaction>> | null = null;
   for (let i = 0; i < 3; i++) {
@@ -228,7 +242,8 @@ export async function submitUserTx(ctx: Ctx, tx: Tx, intentId: string, txHash: H
 
   if (chainTx) {
     const matchesFrom = chainTx.from.toLowerCase() === intent.walletAddress.toLowerCase();
-    const matchesTo = (chainTx.to ?? "").toLowerCase() === intent.toAddress.toLowerCase();
+    const chainTo = (chainTx.to ?? "").toLowerCase();
+    const matchesTo = allowedTo.has(chainTo) && chainTo === intent.toAddress.toLowerCase();
     const matchesInput = chainTx.input.toLowerCase() === intent.data.toLowerCase();
     const matchesValue = chainTx.value === BigInt(toMoneyString(intent.value));
     const matchesChain =

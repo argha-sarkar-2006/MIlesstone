@@ -7,6 +7,7 @@ import { enqueue } from "../src/shared/outbox/enqueue";
 import { DedupeKeys, JOB_NAMES, QUEUES } from "../src/shared/queue/names";
 import {
   getRelayerClients,
+  hasDeploymentRole,
   hasOnchainRole,
   listAllDeployments,
   readContractBootMetadata,
@@ -42,17 +43,43 @@ async function runCoreBootChecks(): Promise<{
   let anchorDisabled = false;
 
   for (const dep of deployments) {
-    const meta = await readContractBootMetadata(getAddress(dep.address));
-    if (meta.eip712ChainId !== dep.chainId) {
-      throw new Error(`Boot check failed: chainId mismatch on deployment ${dep.id}`);
+    // Legacy single-contract deployments (no resolver registered) are skipped: their ABI differs.
+    if (dep.disputeResolverAddress) {
+      const meta = await readContractBootMetadata({
+        vault: getAddress(dep.address),
+        resolver: getAddress(dep.disputeResolverAddress),
+      });
+      if (meta.eip712ChainId !== dep.chainId) {
+        throw new Error(`Boot check failed: chainId mismatch on deployment ${dep.id}`);
+      }
     }
-    const [hasAuto, hasAnchor, autoAdmin, autoArbiter, autoSigner] = await Promise.all([
-      hasOnchainRole(getAddress(dep.address), "AUTOMATION", autoAddr),
-      hasOnchainRole(getAddress(dep.address), "EVIDENCE_ANCHOR", anchorAddr),
-      hasOnchainRole(getAddress(dep.address), "DEFAULT_ADMIN", autoAddr),
-      hasOnchainRole(getAddress(dep.address), "ARBITER", autoAddr),
-      hasOnchainRole(getAddress(dep.address), "SETTLEMENT_SIGNER", autoAddr),
-    ]);
+    // Split deployment: AUTOMATION on vault (autoRelease) and resolver (recordAIReview),
+    // EVIDENCE_ANCHOR on the registry, ARBITER / SETTLEMENT_SIGNER on the resolver.
+    // Legacy single-contract deployments hold every role on the vault.
+    const split = Boolean(dep.disputeResolverAddress && dep.evidenceRegistryAddress);
+    const vault = getAddress(dep.address);
+    const [hasAuto, hasAnchor, autoAdmin, autoArbiter, autoSigner] = split
+      ? await Promise.all([
+          Promise.all([
+            hasDeploymentRole(dep, "AUTOMATION", autoAddr, "vault"),
+            hasDeploymentRole(dep, "AUTOMATION", autoAddr, "resolver"),
+          ]).then(([onVault, onResolver]) => onVault && onResolver),
+          hasDeploymentRole(dep, "EVIDENCE_ANCHOR", anchorAddr),
+          Promise.all([
+            hasDeploymentRole(dep, "DEFAULT_ADMIN", autoAddr, "vault"),
+            hasDeploymentRole(dep, "DEFAULT_ADMIN", autoAddr, "resolver"),
+            hasDeploymentRole(dep, "DEFAULT_ADMIN", autoAddr, "registry"),
+          ]).then((r) => r.some(Boolean)),
+          hasDeploymentRole(dep, "ARBITER", autoAddr),
+          hasDeploymentRole(dep, "SETTLEMENT_SIGNER", autoAddr),
+        ])
+      : await Promise.all([
+          hasOnchainRole(vault, "AUTOMATION", autoAddr),
+          hasOnchainRole(vault, "EVIDENCE_ANCHOR", anchorAddr),
+          hasOnchainRole(vault, "DEFAULT_ADMIN", autoAddr),
+          hasOnchainRole(vault, "ARBITER", autoAddr),
+          hasOnchainRole(vault, "SETTLEMENT_SIGNER", autoAddr),
+        ]);
     if (!hasAuto) {
       automationDisabled = true;
       logger.error({ dep: dep.address, autoAddr }, "relayer.missingRole AUTOMATION_ROLE");

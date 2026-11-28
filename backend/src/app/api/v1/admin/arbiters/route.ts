@@ -2,7 +2,7 @@ import { getAddress } from "viem";
 import { z } from "zod";
 import { route } from "@/shared/http/route";
 import { ApiError } from "@/shared/http/errors";
-import { getDefaultDeployment, hasOnchainRole } from "@/modules/blockchain";
+import { getDefaultDeployment, hasDeploymentRole } from "@/modules/blockchain";
 
 const Input = z.object({
   grantId: z.string().uuid(),
@@ -23,7 +23,8 @@ export const POST = route(
       throw new ApiError("WALLET_NOT_LINKED", "Grant wallet must be SIWE-linked by the user");
     }
     const dep = await getDefaultDeployment(tx);
-    const hasRole = await hasOnchainRole(getAddress(dep.address), "ARBITER", getAddress(grant.walletAddress));
+    // ARBITER_ROLE lives on the DisputeResolver (the EIP-712 verifyingContract).
+    const hasRole = await hasDeploymentRole(dep, "ARBITER", getAddress(grant.walletAddress));
     if (!hasRole) {
       throw new ApiError("SIGNER_NOT_AUTHORIZED", "Wallet does not hold ARBITER_ROLE on-chain");
     }

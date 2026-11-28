@@ -40,7 +40,7 @@ export async function processMaintenanceJob(job: Job) {
       for (const e of escrows) {
         if (!e.deployment || e.onChainEscrowId === null) continue;
         const snap = await readEscrowSnapshot(
-          { address: getAddress(e.deployment.address) },
+          e.deployment,
           BigInt(toMoneyString(e.onChainEscrowId))
         ).catch(() => null);
         if (!snap) continue;

@@ -1,15 +1,23 @@
-import { encodeFunctionData, getAddress, keccak256, toBytes, type Address, type Hex } from "viem";
-import type { ChainTxPurpose, RelayerRole } from "@prisma/client";
+import { encodeFunctionData, getAddress, keccak256, toBytes, type Abi, type Address, type Hex } from "viem";
+import type { ChainTxPurpose, ContractDeployment, RelayerRole } from "@prisma/client";
 import { withSystem } from "../../shared/db/context";
 import { logger } from "../../shared/logger";
 import { toDecimal, toMoneyString } from "../../shared/money";
 import { enqueue } from "../../shared/outbox/enqueue";
 import { DedupeKeys, JOB_NAMES, QUEUES } from "../../shared/queue/names";
+import { disputeResolverAbi } from "../../generated/disputeResolver";
+import { evidenceRegistryAbi } from "../../generated/evidenceRegistry";
 import { milestoneEscrowAbi } from "../../generated/milestoneEscrow";
 import { getPublicClient, getRelayerClients } from "./clients";
-import { isDr1Deployment } from "./deployments";
+import { isDr1Deployment, registryAddress, resolverAddress, vaultAddress } from "./deployments";
 import { classifyRelayRevert, extractContractErrorName } from "./errors";
-import { DisputeTierOn, EscrowStatusOn, MilestoneStatusOn, readEscrowSnapshot } from "./reads";
+import {
+  DisputeTierOn,
+  EscrowStatusOn,
+  MilestoneStatusOn,
+  readEscrowSnapshot,
+  readResolverPaused,
+} from "./reads";
 
 export type RelayJobInput = {
   idempotencyKey: string;
@@ -24,6 +32,24 @@ export type RelayJobInput = {
   expectedDeadlineUnix?: bigint | null;
 };
 
+/**
+ * Contract a relayed call targets in the split deployment:
+ * anchorEvidence -> EvidenceRegistry; recordAIReview / resolveDispute -> DisputeResolver;
+ * autoRelease / claimRefund -> vault. Returns null if the needed contract is not registered.
+ */
+function relayTarget(
+  dep: ContractDeployment,
+  functionName: RelayJobInput["functionName"]
+): { address: Address; abi: Abi } | null {
+  if (functionName === "anchorEvidence") {
+    return dep.evidenceRegistryAddress ? { address: registryAddress(dep), abi: evidenceRegistryAbi } : null;
+  }
+  if (functionName === "recordAIReview" || functionName === "resolveDispute") {
+    return dep.disputeResolverAddress ? { address: resolverAddress(dep), abi: disputeResolverAbi } : null;
+  }
+  return { address: vaultAddress(dep), abi: milestoneEscrowAbi };
+}
+
 export async function executeRelayJob(input: RelayJobInput): Promise<{ status: string; txHash?: string }> {
   const relayerRole: RelayerRole =
     input.purpose === "ANCHOR_EVIDENCE" ? "EVIDENCE_ANCHOR" : "AUTOMATION";
@@ -35,8 +61,18 @@ export async function executeRelayJob(input: RelayJobInput): Promise<{ status: s
   );
   if (!dep) throw new Error(`Deployment ${input.deploymentId} not found`);
 
+  const target = relayTarget(dep, input.functionName);
+  if (!target) {
+    // Legacy single-contract deployment: no registry/resolver registered for this call.
+    logger.warn(
+      { deploymentId: dep.id, functionName: input.functionName },
+      "relayer.targetMissing contract not registered for deployment"
+    );
+    return { status: "FEATURE_DISABLED" };
+  }
+
   const data = encodeFunctionData({
-    abi: milestoneEscrowAbi,
+    abi: target.abi,
     functionName: input.functionName as never,
     args: input.args as never,
   });
@@ -52,7 +88,7 @@ export async function executeRelayJob(input: RelayJobInput): Promise<{ status: s
         chainId: dep.chainId,
         purpose: input.purpose,
         fromAddress: fromAddress.toLowerCase(),
-        toAddress: dep.address.toLowerCase(),
+        toAddress: target.address.toLowerCase(),
         functionName: input.functionName,
         args: JSON.parse(JSON.stringify(input.args, (_k, v) => (typeof v === "bigint" ? v.toString() : v))),
         data,
@@ -91,12 +127,10 @@ export async function executeRelayJob(input: RelayJobInput): Promise<{ status: s
       tx.escrow.findUnique({ where: { id: input.escrowId! } })
     );
     if (escrow?.onChainEscrowId !== null && escrow?.onChainEscrowId !== undefined) {
-      const snap = await readEscrowSnapshot(
-        { address: dep.address as Address },
-        BigInt(toMoneyString(escrow.onChainEscrowId))
-      );
+      const snap = await readEscrowSnapshot(dep, BigInt(toMoneyString(escrow.onChainEscrowId)));
 
-      if (snap.paused) {
+      // The vault pause does not block EvidenceRegistry.anchorEvidence (checked on the registry below).
+      if (snap.paused && input.purpose !== "ANCHOR_EVIDENCE") {
         throw new Error("EnforcedPause: contract is paused");
       }
 
@@ -147,25 +181,60 @@ export async function executeRelayJob(input: RelayJobInput): Promise<{ status: s
           return { status: "STATE_MISMATCH" };
         }
       }
+
+      if (input.purpose === "RESOLVE_DISPUTE") {
+        // snap.dispute is read from the DisputeResolver for the vault's current milestone.
+        if (
+          snap.escrow.status !== EscrowStatusOn.Active ||
+          snap.dispute?.tier !== DisputeTierOn.Arbitration ||
+          (input.milestoneIndex !== null && input.milestoneIndex !== undefined && snap.escrow.current !== input.milestoneIndex)
+        ) {
+          await withSystem("relayer.mismatch", (tx) =>
+            tx.chainTransaction.update({
+              where: { id: existing.id },
+              data: { status: "STATE_MISMATCH", lastError: "Not in Arbitration tier" },
+            })
+          );
+          return { status: "STATE_MISMATCH" };
+        }
+      }
     }
   }
 
   const publicClient = getPublicClient();
-  const contractAddr = getAddress(dep.address);
+  const contractAddr = target.address;
+
+  if (input.purpose === "ANCHOR_EVIDENCE") {
+    const registryPaused = await publicClient.readContract({
+      address: contractAddr,
+      abi: evidenceRegistryAbi,
+      functionName: "paused",
+    });
+    if (registryPaused) {
+      throw new Error("EnforcedPause: evidence registry is paused");
+    }
+  }
+
+  if (input.purpose === "RECORD_AI_REVIEW" || input.purpose === "RESOLVE_DISPUTE") {
+    // recordAIReview / resolveDispute are whenNotPaused on the DisputeResolver itself.
+    if (await readResolverPaused(contractAddr)) {
+      throw new Error("EnforcedPause: dispute resolver is paused");
+    }
+  }
 
   let gasEstimate: bigint;
   try {
     await publicClient.simulateContract({
       account: fromAddress,
       address: contractAddr,
-      abi: milestoneEscrowAbi,
+      abi: target.abi,
       functionName: input.functionName as never,
       args: input.args as never,
     });
     gasEstimate = await publicClient.estimateContractGas({
       account: fromAddress,
       address: contractAddr,
-      abi: milestoneEscrowAbi,
+      abi: target.abi,
       functionName: input.functionName as never,
       args: input.args as never,
     });
@@ -236,7 +305,7 @@ export async function executeRelayJob(input: RelayJobInput): Promise<{ status: s
     account: relayerClient.account!,
     chain: relayerClient.chain,
     address: contractAddr,
-    abi: milestoneEscrowAbi,
+    abi: target.abi,
     functionName: input.functionName as never,
     args: input.args as never,
     nonce,

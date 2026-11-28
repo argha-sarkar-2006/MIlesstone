@@ -95,7 +95,7 @@ export async function fireDeadline(deadlineId: string): Promise<void> {
       const ms = await tx.milestone.findUnique({ where: { id: d.milestoneId } });
       if (!ms) return;
       const snap = await readEscrowSnapshot(
-        { address: getAddress(escrow.deployment.address) },
+        escrow.deployment,
         BigInt(toMoneyString(escrow.onChainEscrowId))
       );
       const verdict = evaluateWorkDeadlineGuard({
@@ -172,7 +172,7 @@ export async function fireDeadline(deadlineId: string): Promise<void> {
       const ms = await tx.milestone.findUnique({ where: { id: d.milestoneId } });
       if (!ms) return;
       const snap = await readEscrowSnapshot(
-        { address: getAddress(escrow.deployment.address) },
+        escrow.deployment,
         BigInt(toMoneyString(escrow.onChainEscrowId))
       );
       const expectedReviewDl = ms.reviewDeadlineAt
@@ -422,7 +422,7 @@ export async function fireDeadline(deadlineId: string): Promise<void> {
       const dispute = await tx.dispute.findUnique({ where: { id: d.disputeId } });
       if (!dispute) return;
       const snap = await readEscrowSnapshot(
-        { address: getAddress(escrow.deployment.address) },
+        escrow.deployment,
         BigInt(toMoneyString(escrow.onChainEscrowId))
       );
       const verdict = evaluateNegotiationEndGuard({ milestoneIndex: dispute.milestoneIndex, snap });

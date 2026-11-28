@@ -2,7 +2,7 @@ import { getAddress, type Address } from "viem";
 import type { SettlementInstruction } from "@prisma/client";
 import { withSystem } from "../../../shared/db/context";
 import { toMoneyString } from "../../../shared/money";
-import { readCredits, readEscrowSnapshot } from "../../blockchain";
+import { readCredits, readEscrowSnapshot, readResolverPaused, resolverAddress } from "../../blockchain";
 import type { SettlementAdapter } from "./index";
 
 export class SepoliaSettlementAdapter implements SettlementAdapter {
@@ -20,11 +20,15 @@ export class SepoliaSettlementAdapter implements SettlementAdapter {
     if (!escrow?.deployment || escrow.onChainEscrowId === null) {
       return { ok: false as const, code: "NOT_ON_CHAIN" };
     }
-    const snap = await readEscrowSnapshot(
-      { address: getAddress(escrow.deployment.address) },
-      BigInt(toMoneyString(escrow.onChainEscrowId))
-    );
-    if (snap.paused) return { ok: false as const, code: "CONTRACT_PAUSED" };
+    if (!escrow.deployment.disputeResolverAddress) {
+      return { ok: false as const, code: "FEATURE_DISABLED" };
+    }
+    // Vault state + dispute from the DisputeResolver; resolveDispute needs both unpaused.
+    const [snap, resolverPaused] = await Promise.all([
+      readEscrowSnapshot(escrow.deployment, BigInt(toMoneyString(escrow.onChainEscrowId))),
+      readResolverPaused(resolverAddress(escrow.deployment)),
+    ]);
+    if (snap.paused || resolverPaused) return { ok: false as const, code: "CONTRACT_PAUSED" };
     return { ok: true as const };
   }
 
