@@ -569,6 +569,102 @@ export function buildOpenApiDocument(serverUrl?: string) {
         responses: stdResponses("200", "Escrow payments"),
       },
     },
+    "/api/v1/escrows/{id}/provider/fund": {
+      post: {
+        tags: ["Escrows & Invitations"],
+        summary: "Create Cashfree Sandbox PG Order to fund a PROVIDER_INR escrow",
+        operationId: "fundProviderEscrow",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "Cashfree payment_session_id and order_id"),
+      },
+    },
+    "/api/v1/escrows/{id}/provider/verify-funding": {
+      post: {
+        tags: ["Escrows & Invitations"],
+        summary: "Verify Cashfree Sandbox PG Order PAID status and lock INR escrow",
+        operationId: "verifyProviderEscrowFunding",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "Cashfree order verification result"),
+      },
+    },
+    "/api/v1/escrows/{id}/provider/accept": {
+      post: {
+        tags: ["Escrows & Invitations"],
+        summary: "Freelancer accepts funded PROVIDER_INR escrow and starts Milestone 0",
+        operationId: "acceptProviderEscrow",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "INR escrow accepted and active"),
+      },
+    },
+    "/api/v1/milestones/{id}/provider/submit": {
+      post: {
+        tags: ["Milestones & Evidence"],
+        summary: "Freelancer submits milestone deliverables/notes on a PROVIDER_INR escrow",
+        operationId: "submitProviderMilestone",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "Milestone moved to SUBMITTED"),
+      },
+    },
+    "/api/v1/milestones/{id}/provider/approve": {
+      post: {
+        tags: ["Milestones & Evidence"],
+        summary: "Client approves INR milestone and triggers Cashfree Payouts V2 transfer",
+        operationId: "approveProviderMilestone",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "Cashfree Payouts transfer executed"),
+      },
+    },
+    "/api/v1/milestones/{id}/provider/request-revision": {
+      post: {
+        tags: ["Milestones & Evidence"],
+        summary: "Client requests revision on a SUBMITTED PROVIDER_INR milestone",
+        operationId: "requestRevisionProviderMilestone",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "Milestone moved to REVISION_REQUESTED"),
+      },
+    },
+    "/api/v1/milestones/{id}/provider/dispute": {
+      post: {
+        tags: ["Milestones & Evidence"],
+        summary: "Client opens a dispute on a SUBMITTED PROVIDER_INR milestone",
+        operationId: "disputeProviderMilestone",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "INR dispute opened"),
+      },
+    },
+    "/api/v1/disputes/{id}/provider/resolve": {
+      post: {
+        tags: ["Disputes & Arbitration"],
+        summary: "Resolve a PROVIDER_INR dispute split via Cashfree Payouts V2 transfer + PG refund",
+        operationId: "resolveProviderDispute",
+        security: sessionSecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "INR dispute settled via Cashfree"),
+      },
+    },
+    "/api/v1/payouts/beneficiary": {
+      get: {
+        tags: ["Payouts & Withdrawals"],
+        summary: "Get current user's registered Cashfree Payouts beneficiary",
+        operationId: "getMyPayoutBeneficiary",
+        security: sessionSecurity,
+        responses: stdResponses("200", "Beneficiary profile or null"),
+      },
+      post: {
+        tags: ["Payouts & Withdrawals"],
+        summary: "Register or update bank account / UPI beneficiary in Cashfree Payouts Sandbox",
+        operationId: "registerMyPayoutBeneficiary",
+        security: sessionSecurity,
+        responses: stdResponses("200", "Registered Cashfree beneficiary"),
+      },
+    },
     "/api/v1/invitations/{token}": {
       get: {
         tags: ["Escrows & Invitations"],
@@ -1220,10 +1316,10 @@ export function buildOpenApiDocument(serverUrl?: string) {
     "/api/v1/provider-webhooks/{provider}": {
       post: {
         tags: ["Notifications & Webhooks"],
-        summary: "Licensed fiat provider webhook placeholder (404 in testnet MVP)",
+        summary: "Cashfree Sandbox PG & Payouts V2 HMAC-SHA256 webhook receiver",
         operationId: "postProviderWebhook",
         parameters: [{ name: "provider", in: "path", required: true, schema: { type: "string" } }],
-        responses: { "404": { description: "Not configured in MVP", schema: errorRef } },
+        responses: stdResponses("200", "Webhook verified and processed"),
       },
     },
 

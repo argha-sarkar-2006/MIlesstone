@@ -307,7 +307,7 @@ async function handleEscrowAccepted(
   const flAddr = args.freelancer.toLowerCase();
   const existingFl = escrow.participants.find((p) => p.role === "FREELANCER");
   const participantMismatch =
-    Boolean(existingFl) && existingFl!.walletAddress.toLowerCase() !== flAddr;
+    Boolean(existingFl) && (existingFl!.walletAddress?.toLowerCase() ?? "") !== flAddr;
 
   await tx.escrow.update({
     where: { id: escrow.id },

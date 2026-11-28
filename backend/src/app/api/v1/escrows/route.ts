@@ -8,6 +8,7 @@ const CreateEscrowInput = z.object({
   title: z.string().min(2).max(160),
   description: z.string().max(4000).optional(),
   projectId: z.string().uuid().optional(),
+  rail: z.enum(["TESTNET_SEPOLIA", "TESTNET_LOCAL", "PROVIDER_INR"]).optional(),
   client: z.union([
     z.object({ self: z.literal(true) }),
     z.object({ email: z.string().email().optional() }),

@@ -45,8 +45,22 @@ const chainSharedSchema = z.object({
   WEBHOOK_SECRET_ENC_KEY: z.string().min(1),
 });
 
+const cashfreeSharedSchema = z.object({
+  CASHFREE_ENV: z.enum(["sandbox", "production"]).default("sandbox"),
+  CASHFREE_CLIENT_ID: z.string().optional().default(""),
+  CASHFREE_CLIENT_SECRET: z.string().optional().default(""),
+  CASHFREE_PG_CLIENT_ID: z.string().optional().default(""),
+  CASHFREE_PG_CLIENT_SECRET: z.string().optional().default(""),
+  CASHFREE_PAYOUT_CLIENT_ID: z.string().optional().default(""),
+  CASHFREE_PAYOUT_CLIENT_SECRET: z.string().optional().default(""),
+  CASHFREE_WEBHOOK_SECRET: z.string().optional().default(""),
+  CASHFREE_PG_API_VERSION: z.string().default("2025-01-01"),
+  CASHFREE_PAYOUT_API_VERSION: z.string().default("2024-01-01"),
+});
+
 export const webEnvSchema = baseSchema
   .merge(chainSharedSchema)
+  .merge(cashfreeSharedSchema)
   .extend({
     DIRECT_DATABASE_URL: z.string().optional(),
     AUTH_SECRET: z.string().min(16),
@@ -79,6 +93,7 @@ export const webEnvSchema = baseSchema
 
 export const coreEnvSchema = baseSchema
   .merge(chainSharedSchema)
+  .merge(cashfreeSharedSchema)
   .extend({
     EMAIL_SERVER: z.string().min(1).default("smtp://localhost:1025"),
     EMAIL_FROM: z.string().email().default("noreply@milestonelock.local"),
@@ -143,6 +158,13 @@ const FORBIDDEN_BY_ROLE: Record<ProcessRole, string[]> = {
     "AUTOMATION_RELAYER_KEY",
     "EVIDENCE_ANCHOR_RELAYER_KEY",
     "WEBHOOK_SECRET_ENC_KEY",
+    "CASHFREE_CLIENT_ID",
+    "CASHFREE_CLIENT_SECRET",
+    "CASHFREE_PG_CLIENT_ID",
+    "CASHFREE_PG_CLIENT_SECRET",
+    "CASHFREE_PAYOUT_CLIENT_ID",
+    "CASHFREE_PAYOUT_CLIENT_SECRET",
+    "CASHFREE_WEBHOOK_SECRET",
     "S3_ACCESS_KEY_ID",
     "S3_SECRET_ACCESS_KEY",
   ],

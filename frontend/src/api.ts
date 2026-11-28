@@ -94,6 +94,9 @@ export type LiveDashboardOverviewData = {
     id: string;
     title: string;
     status: string;
+    rail?: string;
+    currency?: string;
+    providerEscrowRef?: string | null;
     totalAmountWei: string;
     milestoneCount: number;
     completedMilestones: number;
@@ -125,6 +128,9 @@ export type LiveDashboardOverviewData = {
     escrowTitle: string;
     kind: string;
     status: string;
+    rail?: string;
+    currency?: string;
+    providerPaymentId?: string | null;
     amountWei: string;
     createdAt: string;
   }>;
@@ -142,24 +148,36 @@ export type EscrowDetailData = {
   title: string;
   description: string | null;
   status: string;
+  rail?: "TESTNET_SEPOLIA" | "TESTNET_LOCAL" | "PROVIDER_INR";
+  currency?: "ETH" | "INR";
+  isTestnet?: boolean;
+  providerEscrowRef?: string | null;
+  providerOrderStatus?: string | null;
   version: number;
   termsHash: string | null;
   totalAmount?: string;
+  totalWei?: string;
   onChainEscrowId?: string | null;
+  chain?: {
+    chainEscrowId?: string | null;
+  };
   autoResolveEnabled: boolean;
   participants: Array<{
-    id: string;
+    id?: string;
     userId: string;
+    name?: string | null;
     role: string;
     walletAddress: string | null;
-    termsAcceptedAt: string | null;
+    payoutBeneficiaryId?: string | null;
+    termsAcceptedAt?: string | null;
   }>;
   milestones: Array<{
     id: string;
     index: number;
     title: string;
     status: string;
-    amount: string;
+    amount?: string;
+    amountWei?: string;
   }>;
 };
 
@@ -170,6 +188,7 @@ export type MilestoneDetailData = {
   title: string;
   description: string | null;
   status: string;
+  currency?: "ETH" | "INR";
   rejections: number;
   amount: string;
   proofCid: string | null;
@@ -190,6 +209,7 @@ export type DisputeDetailData = {
   milestoneId: string;
   milestoneIndex: number;
   status: string;
+  currency?: "ETH" | "INR";
   onChainTier: string;
   frozenAmount: string;
   negotiationEndsAt: string | null;
@@ -202,6 +222,16 @@ export type DisputeDetailData = {
   }>;
 };
 
+export type ProviderBeneficiaryData = {
+  id: string;
+  cashfreeBeneficiaryId: string;
+  beneficiaryName: string;
+  accountLast4: string | null;
+  ifsc: string | null;
+  vpa: string | null;
+  status: string;
+};
+
 export type PayoutsSummaryData = {
   balances: Array<{
     walletId: string;
@@ -212,6 +242,7 @@ export type PayoutsSummaryData = {
     claimableWei: string;
     isTestnet: boolean;
   }>;
+  beneficiary?: ProviderBeneficiaryData | null;
   payments: Array<{
     id: string;
     escrowId: string;
@@ -221,9 +252,35 @@ export type PayoutsSummaryData = {
     statusLabel: string;
     amountWei: string;
     rail: string;
+    currency?: string;
+    providerPaymentId?: string | null;
     isTestnet: boolean;
   }>;
 };
+
+export function formatMoneyMinor(
+  minorStr: string | undefined,
+  currency?: string,
+  rail?: string
+): string {
+  const raw = minorStr ?? "0";
+  if (currency === "INR" || rail === "PROVIDER_INR") {
+    const paise = BigInt(raw);
+    const whole = paise / 100n;
+    const frac = paise % 100n;
+    return `₹${whole.toString()}.${frac.toString().padStart(2, "0")}`;
+  }
+  return `${raw} wei`;
+}
+
+export function inrRupeesToPaise(rupeesInput: string): string {
+  const clean = rupeesInput.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) {
+    throw new Error("Enter a valid INR amount (e.g. 500 or 1250.50)");
+  }
+  const [whole, frac = ""] = clean.split(".");
+  return (BigInt(whole) * 100n + BigInt(frac.padEnd(2, "0"))).toString();
+}
 
 function makeIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -347,6 +404,7 @@ export async function listEscrows() {
 export async function createEscrowDraft(input: {
   title: string;
   description?: string;
+  rail?: "TESTNET_SEPOLIA" | "TESTNET_LOCAL" | "PROVIDER_INR";
   freelancerMode?: "NAMED" | "OPEN_INVITE";
   autoResolveEnabled?: boolean;
   workWindowSeconds: number;
@@ -363,7 +421,7 @@ export async function createEscrowDraft(input: {
     }>;
   }>;
 }) {
-  return apiRequest<{ id: string; title: string; status: string }>("/api/v1/escrows", {
+  return apiRequest<{ id: string; title: string; status: string; rail?: string; currency?: string }>("/api/v1/escrows", {
     method: "POST",
     body: JSON.stringify({ ...input, client: { self: true } }),
   });
@@ -598,4 +656,92 @@ export async function createWebhookEndpoint(input: { url: string; events?: strin
     method: "POST",
     body: JSON.stringify({ events: [], ...input }),
   });
+}
+
+// ── Cashfree Sandbox INR Rail ──
+export async function fetchMyBeneficiary() {
+  return apiRequest<ProviderBeneficiaryData | null>("/api/v1/payouts/beneficiary");
+}
+
+export async function registerMyBeneficiary(input: {
+  beneficiaryName: string;
+  email?: string;
+  phone: string;
+  bankAccountNumber?: string;
+  bankIfsc?: string;
+  vpa?: string;
+}) {
+  return apiRequest<ProviderBeneficiaryData>("/api/v1/payouts/beneficiary", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fundProviderEscrow(
+  escrowId: string,
+  input: { returnUrl?: string; customerPhone?: string } = {}
+) {
+  return apiRequest<{
+    orderId: string;
+    cfOrderId: string;
+    paymentSessionId: string;
+    orderStatus: string;
+    amountPaise: string;
+    amountInr: number;
+    environment: "sandbox" | "production";
+  }>(`/api/v1/escrows/${escrowId}/provider/fund`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function verifyProviderEscrowFunding(escrowId: string) {
+  return apiRequest<{
+    paid: boolean;
+    orderId: string;
+    cfOrderId: string;
+    orderStatus: string;
+    escrowStatus: string;
+  }>(`/api/v1/escrows/${escrowId}/provider/verify-funding`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function acceptProviderEscrow(escrowId: string) {
+  return apiRequest<{ status: string; activeMilestoneId: string }>(
+    `/api/v1/escrows/${escrowId}/provider/accept`,
+    { method: "POST", body: JSON.stringify({}) }
+  );
+}
+
+export async function submitProviderMilestone(
+  milestoneId: string,
+  input: { notes?: string; evidenceVersionIds?: string[] }
+) {
+  return apiRequest<{ status: string; submissionId: string; attempt: number }>(
+    `/api/v1/milestones/${milestoneId}/provider/submit`,
+    { method: "POST", body: JSON.stringify(input) }
+  );
+}
+
+export async function decideProviderMilestone(
+  milestoneId: string,
+  action: "approve" | "request-revision" | "dispute",
+  input: { reasonCode?: string; reason?: string } = {}
+) {
+  return apiRequest<{ status: string; settlementRef?: string; disputeId?: string }>(
+    `/api/v1/milestones/${milestoneId}/provider/${action}`,
+    { method: "POST", body: JSON.stringify(input) }
+  );
+}
+
+export async function resolveProviderDispute(
+  disputeId: string,
+  input: { freelancerAmountPaise: string; resolutionSummary: string }
+) {
+  return apiRequest<{ status: string; settlementRef: string; freelancerAmountPaise: string; clientAmountPaise: string }>(
+    `/api/v1/disputes/${disputeId}/provider/resolve`,
+    { method: "POST", body: JSON.stringify(input) }
+  );
 }

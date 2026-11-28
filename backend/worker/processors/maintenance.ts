@@ -94,6 +94,7 @@ export async function processMaintenanceJob(job: Job) {
       });
       const grouped = new Map<string, { depAddr: Address; payee: Address; depId: string; sum: bigint }>();
       for (const p of credited) {
+        if (!p.deployment || !p.deploymentId) continue;
         const key = `${p.deploymentId}:${p.payeeAddress!}`;
         const prev = grouped.get(key) ?? {
           depAddr: getAddress(p.deployment.address),

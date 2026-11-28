@@ -1,5 +1,5 @@
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
-import { keccak256, toBytes, type Address, type Hex } from "viem";
+import { keccak256, toBytes, type Hex } from "viem";
 import { CID } from "multiformats/cid";
 import * as rawCodec from "multiformats/codecs/raw";
 import { sha256 as mhSha256 } from "multiformats/hashes/sha2";
@@ -42,7 +42,7 @@ export function buildEvidenceMerkleTree(items: ManifestEvidenceItem[]) {
 
 export async function buildSubmissionManifest(params: {
   chainId: number;
-  contractAddress: Address;
+  contractAddress: string;
   onChainEscrowId: string;
   milestoneIndex: number;
   submissionAttempt: number;

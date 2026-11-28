@@ -2,14 +2,18 @@ import React, { useEffect, useState } from "react";
 import {
   acceptEscrowTerms,
   acceptInvitation,
+  acceptProviderEscrow,
   confirmEvidenceUpload,
   createMilestoneObjection,
   createMilestoneSubmission,
+  decideProviderMilestone,
   discardEscrow,
   fetchDisputeDetail,
   fetchEscrowDetail,
   fetchMilestoneDetail,
   fetchMyPayouts,
+  formatMoneyMinor,
+  fundProviderEscrow,
   getEvidenceDownloadUrl,
   getEvidenceVersion,
   inviteEscrowParticipant,
@@ -21,15 +25,20 @@ import {
   prepareSubmitProof,
   prepareWithdraw,
   previewInvitation,
+  registerMyBeneficiary,
   requestEvidenceUpload,
+  resolveProviderDispute,
   sendPreparedTransaction,
+  submitProviderMilestone,
   uploadToPresignedUrl,
+  verifyProviderEscrowFunding,
   type DisputeDetailData,
   type EscrowDetailData,
   type MilestoneDetailData,
   type PayoutsSummaryData,
   type PreparedTxResponse,
 } from "../../api";
+import { openCashfreeSandboxCheckout } from "../../lib/cashfree";
 import { useAuth } from "../../auth/AuthContext";
 import type { DashboardAction } from "../../types/dashboard";
 
@@ -97,12 +106,20 @@ export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
     );
   }
 
+  const isProviderInr = escrow.rail === "PROVIDER_INR";
+  const chainEscrowId = escrow.onChainEscrowId ?? escrow.chain?.chainEscrowId;
+
   return (
     <div className="modal-body" style={{ display: "grid", gap: 12 }}>
       <div className="info-callout">
-        <strong>{escrow.title}</strong> · Status: <strong>{escrow.status}</strong>
-        {escrow.onChainEscrowId !== null && escrow.onChainEscrowId !== undefined
-          ? ` · On-chain #${escrow.onChainEscrowId}`
+        <strong>{escrow.title}</strong> · Status: <strong>{escrow.status}</strong> · Rail:{" "}
+        <strong>{isProviderInr ? "Cashfree INR Sandbox" : "Sepolia ETH"}</strong>
+        {isProviderInr
+          ? escrow.providerEscrowRef
+            ? ` · Cashfree Order: ${escrow.providerEscrowRef} (${escrow.providerOrderStatus ?? "CREATED"})`
+            : " · Cashfree order not initiated"
+          : chainEscrowId !== null && chainEscrowId !== undefined
+          ? ` · On-chain #${chainEscrowId}`
           : " · Off-chain draft"}
       </div>
 
@@ -111,39 +128,42 @@ export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
         <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
           {escrow.milestones.map((m) => (
             <li key={m.id}>
-              M{m.index + 1}: {m.title} — {m.status} ({m.amount} wei)
+              M{m.index + 1}: {m.title} — {m.status} (
+              {formatMoneyMinor(m.amountWei ?? m.amount, escrow.currency, escrow.rail)})
             </li>
           ))}
         </ul>
       </div>
 
-      <label className="form-field">
-        <span>Signing Wallet (SIWE linked)</span>
-        <div style={{ display: "flex", gap: 8 }}>
-          <select value={walletId} onChange={(e) => setWalletId(e.target.value)} style={{ flex: 1 }}>
-            {wallets.length === 0 && <option value="">No wallet linked</option>}
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.address} (chain {w.chainId})
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={busy}
-            onClick={() => void runAction(async () => `Linked wallet ${await linkWalletWithBrowser()}`)}
-          >
-            Link Wallet
-          </button>
-        </div>
-      </label>
+      {!isProviderInr && (
+        <label className="form-field">
+          <span>Signing Wallet (SIWE linked)</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <select value={walletId} onChange={(e) => setWalletId(e.target.value)} style={{ flex: 1 }}>
+              {wallets.length === 0 && <option value="">No wallet linked</option>}
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.address} (chain {w.chainId})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() => void runAction(async () => `Linked wallet ${await linkWalletWithBrowser()}`)}
+            >
+              Link Wallet
+            </button>
+          </div>
+        </label>
+      )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={busy}
+          disabled={busy || escrow.status !== "DRAFT"}
           onClick={() =>
             void runAction(async () => {
               const res = await acceptEscrowTerms(escrow.id, escrow.version, escrow.termsHash ?? undefined);
@@ -153,22 +173,80 @@ export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
         >
           Accept Terms
         </button>
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("fund")}>
-          Fund Escrow (On-Chain)
-        </button>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("accept")}>
-          Freelancer Accept
-        </button>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("cancel")}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("claim-refund")}>
-          Claim Refund
-        </button>
+        {isProviderInr ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || escrow.status !== "AWAITING_FUNDING"}
+              onClick={() =>
+                void runAction(async () => {
+                  const order = await fundProviderEscrow(escrow.id);
+                  const checkout = await openCashfreeSandboxCheckout({
+                    paymentSessionId: order.paymentSessionId,
+                    environment: order.environment,
+                  });
+                  if (checkout.error) {
+                    throw new Error(checkout.error);
+                  }
+                  const verified = await verifyProviderEscrowFunding(escrow.id);
+                  return verified.paid
+                    ? `Cashfree order ${verified.orderId} PAID · Escrow is now ${verified.escrowStatus}`
+                    : `Cashfree order ${verified.orderId} status: ${verified.orderStatus}`;
+                })
+              }
+            >
+              Pay INR via Cashfree Sandbox
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || !escrow.providerEscrowRef}
+              onClick={() =>
+                void runAction(async () => {
+                  const verified = await verifyProviderEscrowFunding(escrow.id);
+                  return verified.paid
+                    ? `Verified Cashfree PAID (${verified.orderId}) · Escrow ${verified.escrowStatus}`
+                    : `Cashfree Order ${verified.orderId}: ${verified.orderStatus}`;
+                })
+              }
+            >
+              Verify Cashfree Payment
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || !["FUNDED", "AWAITING_ACCEPTANCE"].includes(escrow.status)}
+              onClick={() =>
+                void runAction(async () => {
+                  const res = await acceptProviderEscrow(escrow.id);
+                  return `INR Escrow accepted (${res.status})`;
+                })
+              }
+            >
+              Freelancer Accept (INR)
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("fund")}>
+              Fund Escrow (On-Chain)
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("accept")}>
+              Freelancer Accept
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("cancel")}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !walletId} onClick={() => void runPrepared("claim-refund")}>
+              Claim Refund
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          disabled={busy}
+          disabled={busy || !["DRAFT", "AWAITING_FUNDING"].includes(escrow.status)}
           onClick={() =>
             void runAction(async () => {
               await discardEscrow(escrow.id);
@@ -255,21 +333,26 @@ export function MilestoneInspectView({ modal, onSuccess }: ViewProps) {
     );
   }
 
+  const isInr = ms.currency === "INR";
+
   return (
     <div className="modal-body" style={{ display: "grid", gap: 12 }}>
       <div className="info-callout">
-        <strong>M{ms.index + 1}: {ms.title}</strong> · {ms.status} · {ms.amount} wei · Rejections: {ms.rejections}/2
+        <strong>M{ms.index + 1}: {ms.title}</strong> · {ms.status} ·{" "}
+        {formatMoneyMinor(ms.amount, ms.currency)} · Rejections: {ms.rejections}/2
       </div>
 
-      <label className="form-field">
-        <span>Wallet</span>
-        <select value={walletId} onChange={(e) => setWalletId(e.target.value)}>
-          {wallets.length === 0 && <option value="">No wallet linked</option>}
-          {wallets.map((w) => (
-            <option key={w.id} value={w.id}>{w.address}</option>
-          ))}
-        </select>
-      </label>
+      {!isInr && (
+        <label className="form-field">
+          <span>Wallet</span>
+          <select value={walletId} onChange={(e) => setWalletId(e.target.value)}>
+            {wallets.length === 0 && <option value="">No wallet linked</option>}
+            {wallets.map((w) => (
+              <option key={w.id} value={w.id}>{w.address}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <label className="form-field">
         <span>Revision / Dispute Reason</span>
@@ -286,97 +369,162 @@ export function MilestoneInspectView({ modal, onSuccess }: ViewProps) {
       </label>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={busy || !walletId}
-          onClick={() =>
-            void exec(async () => {
-              const prep = await prepareMilestoneDecision(ms.id, "approve", { walletId });
-              const hash = await sendPreparedTransaction(prep);
-              return `Milestone approved tx ${hash.slice(0, 12)}...`;
-            })
-          }
-        >
-          Approve (On-Chain)
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={busy || !walletId}
-          onClick={() =>
-            void exec(async () => {
-              const prep = await prepareMilestoneDecision(ms.id, "request-revision", { walletId, reasonCode, reason });
-              const hash = await sendPreparedTransaction(prep);
-              return `Revision requested tx ${hash.slice(0, 12)}...`;
-            })
-          }
-        >
-          Request Revision
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={busy}
-          onClick={() =>
-            void exec(async () => {
-              await createMilestoneObjection(ms.id, reason);
-              return "Client objection recorded (blocks auto-release)";
-            })
-          }
-        >
-          Record Objection
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={busy || !walletId}
-          onClick={() =>
-            void exec(async () => {
-              const prep = await prepareMilestoneDecision(ms.id, "dispute", { walletId, reasonCode, reason });
-              const hash = await sendPreparedTransaction(prep);
-              return `Dispute opened tx ${hash.slice(0, 12)}...`;
-            })
-          }
-        >
-          Open Dispute
-        </button>
+        {isInr ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || ms.status !== "SUBMITTED"}
+              onClick={() =>
+                void exec(async () => {
+                  const res = await decideProviderMilestone(ms.id, "approve");
+                  return `Cashfree Payout triggered (${res.settlementRef ?? res.status})`;
+                })
+              }
+            >
+              Approve &amp; Cashfree Payout
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || ms.status !== "SUBMITTED"}
+              onClick={() =>
+                void exec(async () => {
+                  const res = await decideProviderMilestone(ms.id, "request-revision", { reasonCode, reason });
+                  return `INR milestone status: ${res.status}`;
+                })
+              }
+            >
+              Request Revision
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || ms.status !== "SUBMITTED"}
+              onClick={() =>
+                void exec(async () => {
+                  const res = await decideProviderMilestone(ms.id, "dispute", { reasonCode, reason });
+                  return `INR dispute opened (${res.disputeId ?? res.status})`;
+                })
+              }
+            >
+              Open INR Dispute
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !walletId}
+              onClick={() =>
+                void exec(async () => {
+                  const prep = await prepareMilestoneDecision(ms.id, "approve", { walletId });
+                  const hash = await sendPreparedTransaction(prep);
+                  return `Milestone approved tx ${hash.slice(0, 12)}...`;
+                })
+              }
+            >
+              Approve (On-Chain)
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || !walletId}
+              onClick={() =>
+                void exec(async () => {
+                  const prep = await prepareMilestoneDecision(ms.id, "request-revision", { walletId, reasonCode, reason });
+                  const hash = await sendPreparedTransaction(prep);
+                  return `Revision requested tx ${hash.slice(0, 12)}...`;
+                })
+              }
+            >
+              Request Revision
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() =>
+                void exec(async () => {
+                  await createMilestoneObjection(ms.id, reason);
+                  return "Client objection recorded (blocks auto-release)";
+                })
+              }
+            >
+              Record Objection
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || !walletId}
+              onClick={() =>
+                void exec(async () => {
+                  const prep = await prepareMilestoneDecision(ms.id, "dispute", { walletId, reasonCode, reason });
+                  const hash = await sendPreparedTransaction(prep);
+                  return `Dispute opened tx ${hash.slice(0, 12)}...`;
+                })
+              }
+            >
+              Open Dispute
+            </button>
+          </>
+        )}
       </div>
 
       <div style={{ borderTop: "1px solid var(--border-subtle, #e5e7eb)", paddingTop: 10, display: "grid", gap: 8 }}>
         <strong style={{ fontSize: 12.5 }}>Freelancer Deliverable Submission</strong>
         <input
-          placeholder="Verified Evidence Version UUID"
+          placeholder={isInr ? "Verified Evidence Version UUID (optional for INR demo)" : "Verified Evidence Version UUID"}
           value={evidenceVersionId}
           onChange={(e) => setEvidenceVersionId(e.target.value)}
         />
         <input
-          placeholder="Submission notes (optional)"
+          placeholder={isInr ? "Delivery summary / GitHub PR / Figma link" : "Submission notes (optional)"}
           value={submissionNotes}
           onChange={(e) => setSubmissionNotes(e.target.value)}
         />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={busy || !evidenceVersionId.trim()}
-            onClick={() =>
-              void exec(async () => {
-                const sub = await createMilestoneSubmission(ms.id, {
-                  evidenceVersionIds: [evidenceVersionId.trim()],
-                  ...(submissionNotes.trim() ? { notes: submissionNotes.trim() } : {}),
-                });
-                if (!walletId) {
-                  return `Submission #${sub.attempt} created (${sub.id}); link wallet to call submitProof`;
-                }
-                const prep = await prepareSubmitProof(ms.id, sub.id, walletId);
-                const hash = await sendPreparedTransaction(prep);
-                return `Submitted deliverable proof on-chain tx ${hash.slice(0, 12)}...`;
-              })
-            }
-          >
-            Create Submission &amp; Submit Proof
-          </button>
+          {isInr ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || (!submissionNotes.trim() && !evidenceVersionId.trim())}
+              onClick={() =>
+                void exec(async () => {
+                  const res = await submitProviderMilestone(ms.id, {
+                    ...(submissionNotes.trim() ? { notes: submissionNotes.trim() } : {}),
+                    ...(evidenceVersionId.trim() ? { evidenceVersionIds: [evidenceVersionId.trim()] } : {}),
+                  });
+                  return `Submitted INR deliverable attempt #${res.attempt} (${res.status})`;
+                })
+              }
+            >
+              Submit Deliverable (INR)
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || !evidenceVersionId.trim()}
+              onClick={() =>
+                void exec(async () => {
+                  const sub = await createMilestoneSubmission(ms.id, {
+                    evidenceVersionIds: [evidenceVersionId.trim()],
+                    ...(submissionNotes.trim() ? { notes: submissionNotes.trim() } : {}),
+                  });
+                  if (!walletId) {
+                    return `Submission #${sub.attempt} created (${sub.id}); link wallet to call submitProof`;
+                  }
+                  const prep = await prepareSubmitProof(ms.id, sub.id, walletId);
+                  const hash = await sendPreparedTransaction(prep);
+                  return `Submitted deliverable proof on-chain tx ${hash.slice(0, 12)}...`;
+                })
+              }
+            >
+              Create Submission &amp; Submit Proof
+            </button>
+          )}
         </div>
       </div>
 
@@ -424,58 +572,94 @@ export function DisputeInspectView({ modal, onSuccess }: ViewProps) {
     );
   }
 
+  const isInrDispute = dispute.currency === "INR";
+
   return (
     <div className="modal-body" style={{ display: "grid", gap: 12 }}>
       <div className="info-callout">
-        <strong>Status: {dispute.status}</strong> · Tier: {dispute.onChainTier} · Frozen: {dispute.frozenAmount} wei
+        <strong>Status: {dispute.status}</strong> · Tier: {dispute.onChainTier} · Frozen:{" "}
+        {formatMoneyMinor(dispute.frozenAmount, dispute.currency)}
       </div>
 
-      <label className="form-field">
-        <span>Wallet</span>
-        <select value={walletId} onChange={(e) => setWalletId(e.target.value)}>
-          {wallets.length === 0 && <option value="">No wallet linked</option>}
-          {wallets.map((w) => (
-            <option key={w.id} value={w.id}>{w.address}</option>
-          ))}
-        </select>
-      </label>
-
-      <label className="form-field">
-        <span>Proposed Freelancer Award (wei)</span>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input value={awardWei} onChange={(e) => setAwardWei(e.target.value)} style={{ flex: 1 }} />
+      {isInrDispute ? (
+        <div style={{ display: "grid", gap: 10 }}>
+          <label className="form-field">
+            <span>Freelancer Award (paise out of {dispute.frozenAmount} paise)</span>
+            <input value={awardWei} onChange={(e) => setAwardWei(e.target.value)} />
+          </label>
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={busy || !walletId}
-            onClick={() => void exec(() => prepareProposeOffer(dispute.id, walletId, awardWei.trim()), "Proposed settlement offer")}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setErr(null);
+              try {
+                const res = await resolveProviderDispute(dispute.id, {
+                  freelancerAmountPaise: awardWei.trim(),
+                  resolutionSummary: "Arbiter split settlement via Cashfree Payouts + PG Refund",
+                });
+                onSuccess(`Settled INR dispute (${res.settlementRef})`);
+              } catch (e) {
+                setErr(e instanceof Error ? e.message : "Resolution failed");
+              } finally {
+                setBusy(false);
+              }
+            }}
           >
-            Propose Offer
+            Settle Split via Cashfree (Transfer + Refund)
           </button>
         </div>
-      </label>
+      ) : (
+        <>
+          <label className="form-field">
+            <span>Wallet</span>
+            <select value={walletId} onChange={(e) => setWalletId(e.target.value)}>
+              {wallets.length === 0 && <option value="">No wallet linked</option>}
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>{w.address}</option>
+              ))}
+            </select>
+          </label>
 
-      {dispute.offers.length > 0 && (
-        <div style={{ display: "grid", gap: 6 }}>
-          <strong style={{ fontSize: 12.5 }}>Settlement Offers:</strong>
-          {dispute.offers.map((o) => (
-            <div key={o.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5 }}>
-              <span>
-                {o.proposedByRole}: {o.freelancerAmount} wei / {o.clientAmount} wei ({o.status})
-              </span>
-              {o.status === "STANDING" && walletId && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={busy}
-                  onClick={() => void exec(() => prepareAcceptOffer(dispute.id, o.id, walletId), "Accepted offer")}
-                >
-                  Accept Offer
-                </button>
-              )}
+          <label className="form-field">
+            <span>Proposed Freelancer Award (wei)</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input value={awardWei} onChange={(e) => setAwardWei(e.target.value)} style={{ flex: 1 }} />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy || !walletId}
+                onClick={() => void exec(() => prepareProposeOffer(dispute.id, walletId, awardWei.trim()), "Proposed settlement offer")}
+              >
+                Propose Offer
+              </button>
             </div>
-          ))}
-        </div>
+          </label>
+
+          {dispute.offers.length > 0 && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <strong style={{ fontSize: 12.5 }}>Settlement Offers:</strong>
+              {dispute.offers.map((o) => (
+                <div key={o.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5 }}>
+                  <span>
+                    {o.proposedByRole}: {o.freelancerAmount} wei / {o.clientAmount} wei ({o.status})
+                  </span>
+                  {o.status === "STANDING" && walletId && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => void exec(() => prepareAcceptOffer(dispute.id, o.id, walletId), "Accepted offer")}
+                    >
+                      Accept Offer
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {err && <div className="login-alert login-alert-error">{err}</div>}
@@ -580,11 +764,25 @@ export function EvidenceInspectView({ modal, onSuccess }: ViewProps) {
 
 export function PayoutWithdrawView({ onSuccess }: { onSuccess: (msg: string) => void }) {
   const [payouts, setPayouts] = useState<PayoutsSummaryData | null>(null);
+  const [benName, setBenName] = useState("Demo Freelancer");
+  const [benPhone, setBenPhone] = useState("9876543210");
+  const [benVpa, setBenVpa] = useState("success@upi");
+  const [benAcct, setBenAcct] = useState("");
+  const [benIfsc, setBenIfsc] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchMyPayouts().then(setPayouts).catch((e) => setErr(e instanceof Error ? e.message : "Failed to load payouts"));
+    fetchMyPayouts()
+      .then((res) => {
+        setPayouts(res);
+        if (res.beneficiary) {
+          setBenName(res.beneficiary.beneficiaryName);
+          if (res.beneficiary.vpa) setBenVpa(res.beneficiary.vpa);
+          if (res.beneficiary.ifsc) setBenIfsc(res.beneficiary.ifsc);
+        }
+      })
+      .catch((e) => setErr(e instanceof Error ? e.message : "Failed to load payouts"));
   }, []);
 
   const doWithdraw = async (walletId: string, deploymentId: string) => {
@@ -601,28 +799,91 @@ export function PayoutWithdrawView({ onSuccess }: { onSuccess: (msg: string) => 
     }
   };
 
+  const handleSaveBeneficiary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      const saved = await registerMyBeneficiary({
+        beneficiaryName: benName.trim(),
+        phone: benPhone.trim(),
+        ...(benVpa.trim() ? { vpa: benVpa.trim() } : {}),
+        ...(benAcct.trim() && benIfsc.trim()
+          ? { bankAccountNumber: benAcct.trim(), bankIfsc: benIfsc.trim() }
+          : {}),
+      });
+      onSuccess(`Cashfree beneficiary registered (${saved.cashfreeBeneficiaryId})`);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Beneficiary registration failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="modal-body" style={{ display: "grid", gap: 12 }}>
-      {!payouts ? (
-        <p>{err ?? "Loading claimable balances..."}</p>
-      ) : payouts.balances.length === 0 ? (
-        <p>No SIWE-linked wallets found. Link a wallet under Settings to inspect claimable contract credits.</p>
-      ) : (
-        payouts.balances.map((b) => (
-          <div key={`${b.walletId}-${b.deploymentId}`} className="info-callout" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>
-              {b.walletAddress.slice(0, 10)}... (chain {b.chainId}): <strong>{b.claimableWei} wei</strong>
-            </span>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={busy || BigInt(b.claimableWei) === 0n}
-              onClick={() => void doWithdraw(b.walletId, b.deploymentId)}
-            >
-              Withdraw
-            </button>
+    <div className="modal-body" style={{ display: "grid", gap: 14 }}>
+      <form
+        onSubmit={handleSaveBeneficiary}
+        style={{
+          border: "1px solid var(--border-subtle, #e5e7eb)",
+          borderRadius: 8,
+          padding: 12,
+          display: "grid",
+          gap: 8,
+        }}
+      >
+        <strong style={{ fontSize: 13 }}>Cashfree INR Payout Beneficiary (Sandbox)</strong>
+        {payouts?.beneficiary && (
+          <div className="info-callout" style={{ fontSize: 12 }}>
+            Registered: <strong>{payouts.beneficiary.cashfreeBeneficiaryId}</strong> ·{" "}
+            {payouts.beneficiary.vpa || `****${payouts.beneficiary.accountLast4 ?? ""}`} ({payouts.beneficiary.status})
           </div>
-        ))
+        )}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <input value={benName} onChange={(e) => setBenName(e.target.value)} placeholder="Account Holder Name" required />
+          <input value={benPhone} onChange={(e) => setBenPhone(e.target.value)} placeholder="Phone (10 digits)" required />
+        </div>
+        <input value={benVpa} onChange={(e) => setBenVpa(e.target.value)} placeholder="UPI VPA (e.g. success@upi)" />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <input value={benAcct} onChange={(e) => setBenAcct(e.target.value)} placeholder="Bank Account No (optional)" />
+          <input value={benIfsc} onChange={(e) => setBenIfsc(e.target.value)} placeholder="IFSC e.g. HDFC0000001" />
+        </div>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+          {busy ? "Saving..." : "Save Cashfree Payout Beneficiary"}
+        </button>
+      </form>
+
+      {!payouts ? (
+        <p>{err ?? "Loading balances & payment history..."}</p>
+      ) : (
+        <>
+          {payouts.balances.map((b) => (
+            <div key={`${b.walletId}-${b.deploymentId}`} className="info-callout" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>
+                {b.walletAddress.slice(0, 10)}... (chain {b.chainId}): <strong>{b.claimableWei} wei</strong>
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy || BigInt(b.claimableWei) === 0n}
+                onClick={() => void doWithdraw(b.walletId, b.deploymentId)}
+              >
+                Withdraw
+              </button>
+            </div>
+          ))}
+          {payouts.payments.length > 0 && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <strong style={{ fontSize: 12.5 }}>Recent Releases &amp; Refunds:</strong>
+              {payouts.payments.map((p) => (
+                <div key={p.id} className="info-callout" style={{ fontSize: 12 }}>
+                  <strong>{p.escrowTitle}</strong> · {formatMoneyMinor(p.amountWei, p.currency, p.rail)} · {p.statusLabel}
+                  {p.providerPaymentId ? ` · Ref: ${p.providerPaymentId}` : ""}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
       {err && <div className="login-alert login-alert-error">{err}</div>}
     </div>

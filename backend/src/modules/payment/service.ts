@@ -29,19 +29,35 @@ export async function getMyPayouts(ctx: Ctx, tx: Tx) {
   }
 
   const walletAddrs = wallets.map((w) => w.address.toLowerCase());
-  const payments = walletAddrs.length
-    ? await tx.payment.findMany({
-        where: {
-          payeeAddress: { in: walletAddrs },
-          kind: { in: ["RELEASE", "REFUND"] },
-        },
-        include: { escrow: { select: { id: true, title: true } } },
-        orderBy: { createdAt: "desc" },
-      })
-    : [];
+  const payments = await tx.payment.findMany({
+    where: {
+      kind: { in: ["RELEASE", "REFUND"] },
+      OR: [
+        ...(walletAddrs.length ? [{ payeeAddress: { in: walletAddrs } }] : []),
+        { payeeUserId: ctx.actor.userId },
+      ],
+    },
+    include: { escrow: { select: { id: true, title: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const beneficiary = await tx.providerBeneficiary.findUnique({
+    where: { userId: ctx.actor.userId },
+  });
 
   return {
     balances,
+    beneficiary: beneficiary
+      ? {
+          id: beneficiary.id,
+          cashfreeBeneficiaryId: beneficiary.cashfreeBeneficiaryId,
+          beneficiaryName: beneficiary.beneficiaryName,
+          accountLast4: beneficiary.accountLast4,
+          ifsc: beneficiary.ifsc,
+          vpa: beneficiary.vpa,
+          status: beneficiary.status,
+        }
+      : null,
     payments: payments.map((p) => ({
       id: p.id,
       escrowId: p.escrowId,
@@ -49,13 +65,21 @@ export async function getMyPayouts(ctx: Ctx, tx: Tx) {
       kind: p.kind,
       status: p.status,
       statusLabel:
-        p.status === "CREDITED"
+        p.rail === "PROVIDER_INR"
+          ? p.status === "SETTLED"
+            ? "Settled via Cashfree Payouts (INR Sandbox)"
+            : p.status === "REFUNDED"
+            ? "Refunded via Cashfree PG (INR Sandbox)"
+            : `Cashfree INR (${p.status})`
+          : p.status === "CREDITED"
           ? "Available to withdraw (Sepolia test ETH)"
           : p.status === "SETTLED"
           ? "Paid out"
           : p.status,
       amountWei: toMoneyString(p.amount),
       rail: p.rail,
+      currency: p.currency,
+      providerPaymentId: p.providerPaymentId,
       isTestnet: p.isTestnet,
       creditedAt: p.creditedAt?.toISOString() ?? null,
       settledAt: p.settledAt?.toISOString() ?? null,
@@ -96,6 +120,7 @@ export async function listEscrowPayments(ctx: Ctx, tx: Tx, escrowId: string) {
     amountWei: toMoneyString(p.amount),
     rail: p.rail,
     currency: p.currency,
+    providerPaymentId: p.providerPaymentId,
     isTestnet: p.isTestnet,
     payerAddress: p.payerAddress ? getAddress(p.payerAddress) : null,
     payeeAddress: p.payeeAddress ? getAddress(p.payeeAddress) : null,

@@ -202,10 +202,16 @@ export async function acceptInvitation(
 
   if (inv.purpose === "ESCROW_CLIENT" || inv.purpose === "ESCROW_FREELANCER") {
     if (!inv.escrow_id) throw new ApiError("INVALID_STATE", "Escrow invitation missing escrowId");
-    const wallet = walletId
+    const escrow = await tx.escrow.findUnique({ where: { id: inv.escrow_id } });
+    if (!escrow) throw new ApiError("NOT_FOUND", "Escrow not found");
+    const isProviderInr = escrow.rail === "PROVIDER_INR";
+
+    const wallet = isProviderInr
+      ? null
+      : walletId
       ? user.walletLinks.find((w) => w.id === walletId)
       : user.walletLinks[0];
-    if (!wallet) {
+    if (!isProviderInr && !wallet) {
       throw new ApiError("WALLET_NOT_LINKED", "Link an Ethereum wallet via SIWE before accepting");
     }
 
@@ -214,8 +220,13 @@ export async function acceptInvitation(
     const otherParticipant = await tx.escrowParticipant.findUnique({
       where: { escrowId_role: { escrowId: inv.escrow_id, role: otherRole } },
     });
+    if (otherParticipant && otherParticipant.userId === ctx.actor.userId) {
+      throw new ApiError("WALLET_MISMATCH", "Client and freelancer must be distinct user accounts");
+    }
     if (
-      otherParticipant &&
+      !isProviderInr &&
+      wallet &&
+      otherParticipant?.walletAddress &&
       otherParticipant.walletAddress.toLowerCase() === wallet.address.toLowerCase()
     ) {
       throw new ApiError(
@@ -224,32 +235,41 @@ export async function acceptInvitation(
       );
     }
 
+    const ben =
+      isProviderInr && role === "FREELANCER"
+        ? await tx.providerBeneficiary.findUnique({ where: { userId: ctx.actor.userId } })
+        : null;
+
     const participant = await tx.escrowParticipant.upsert({
       where: { escrowId_role: { escrowId: inv.escrow_id, role } },
       create: {
         escrowId: inv.escrow_id,
         userId: ctx.actor.userId,
         role,
-        walletAddress: wallet.address.toLowerCase(),
+        walletAddress: wallet ? wallet.address.toLowerCase() : null,
+        payoutBeneficiaryId: ben?.cashfreeBeneficiaryId ?? null,
         invitationId: inv.id,
       },
       update: {
         userId: ctx.actor.userId,
-        walletAddress: wallet.address.toLowerCase(),
+        walletAddress: wallet ? wallet.address.toLowerCase() : null,
+        payoutBeneficiaryId: ben?.cashfreeBeneficiaryId ?? null,
         invitationId: inv.id,
       },
     });
 
-    if (role === "FREELANCER") {
-      await tx.escrow.update({
-        where: { id: inv.escrow_id },
-        data: { freelancerAddress: wallet.address.toLowerCase() },
-      });
-    } else {
-      await tx.escrow.update({
-        where: { id: inv.escrow_id },
-        data: { clientAddress: wallet.address.toLowerCase() },
-      });
+    if (wallet) {
+      if (role === "FREELANCER") {
+        await tx.escrow.update({
+          where: { id: inv.escrow_id },
+          data: { freelancerAddress: wallet.address.toLowerCase() },
+        });
+      } else {
+        await tx.escrow.update({
+          where: { id: inv.escrow_id },
+          data: { clientAddress: wallet.address.toLowerCase() },
+        });
+      }
     }
 
     await tx.deadline.updateMany({
@@ -260,12 +280,12 @@ export async function acceptInvitation(
     await auditRecord(
       tx,
       {
-        actorAddress: wallet.address,
+        actorAddress: wallet?.address ?? user.email ?? undefined,
         action: "invitation.accepted",
         entityType: "invitation",
         entityId: inv.id,
         toState: "CONSUMED",
-        metadata: { escrowId: inv.escrow_id, role },
+        metadata: { escrowId: inv.escrow_id, role, rail: escrow.rail },
       },
       ctx
     );

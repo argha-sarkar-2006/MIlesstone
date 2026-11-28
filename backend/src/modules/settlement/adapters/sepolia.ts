@@ -40,7 +40,7 @@ export class SepoliaSettlementAdapter implements SettlementAdapter {
       })
     );
     if (!row) throw new Error(`No chain_tx queued for instruction ${instr.id}`);
-    return { chainTxId: row.id };
+    return { chainTxId: row.id, settlementRef: row.id };
   }
 
   async reconcile(instr: SettlementInstruction) {
@@ -49,20 +49,25 @@ export class SepoliaSettlementAdapter implements SettlementAdapter {
     return { matched: diffs.length === 0, diffs };
   }
 
-  async payoutStatus(a: { deploymentId: string; walletAddress: string }) {
+  async payoutStatus(a: { deploymentId?: string; walletAddress?: string }) {
+    if (!a.deploymentId || !a.walletAddress) {
+      return { claimableWei: "0", paidOutWei: "0" };
+    }
+    const deploymentId = a.deploymentId;
+    const walletAddress = a.walletAddress;
     const dep = await withSystem("settlement.payout_dep", (tx) =>
-      tx.contractDeployment.findUnique({ where: { id: a.deploymentId } })
+      tx.contractDeployment.findUnique({ where: { id: deploymentId } })
     );
     if (!dep) return { claimableWei: "0", paidOutWei: "0" };
     const claimable = await readCredits(
       getAddress(dep.address) as Address,
-      getAddress(a.walletAddress) as Address
+      getAddress(walletAddress) as Address
     );
     const settled = await withSystem("settlement.payout_sum", (tx) =>
       tx.payment.findMany({
         where: {
-          deploymentId: a.deploymentId,
-          payeeAddress: a.walletAddress.toLowerCase(),
+          deploymentId,
+          payeeAddress: walletAddress.toLowerCase(),
           status: "SETTLED",
         },
       })

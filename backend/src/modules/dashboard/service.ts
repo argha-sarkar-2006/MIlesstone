@@ -148,16 +148,31 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
   ]);
 
   const activeEscrows = escrows.filter((e) => ["FUNDED", "ACTIVE", "AWAITING_ACCEPTANCE"].includes(e.status));
-  const totalCommittedWei = sumWei(escrows.map((e) => e.totalAmount));
-  const activeHeldWei = sumWei(activeEscrows.map((e) => e.totalAmount));
+  const ethEscrows = escrows.filter((e) => e.rail !== "PROVIDER_INR");
+  const inrEscrows = escrows.filter((e) => e.rail === "PROVIDER_INR");
+  const totalCommittedWei = sumWei(ethEscrows.map((e) => e.totalAmount));
+  const totalCommittedPaise = sumWei(inrEscrows.map((e) => e.totalAmount));
+  const activeHeldWei = sumWei(activeEscrows.filter((e) => e.rail !== "PROVIDER_INR").map((e) => e.totalAmount));
+  const activeHeldPaise = sumWei(activeEscrows.filter((e) => e.rail === "PROVIDER_INR").map((e) => e.totalAmount));
   const pendingReviewCount = escrows
     .flatMap((e) => e.milestones)
     .filter((m) => m.status === "SUBMITTED").length;
 
+  const formatInrShort = (paiseStr: string) => {
+    const p = BigInt(paiseStr);
+    const whole = p / 100n;
+    const frac = p % 100n;
+    return `₹${whole.toString()}.${frac.toString().padStart(2, "0")}`;
+  };
+
   const kpis: DashboardMetric[] = [
     { label: "Escrows", value: String(escrows.length), note: `${activeEscrows.length} active or awaiting acceptance` },
-    { label: "Total Committed (wei)", value: totalCommittedWei, note: "ETH Sepolia / local rail" },
-    { label: "Active Locked (wei)", value: activeHeldWei, note: "Funded & active escrows" },
+    inrEscrows.length > 0 && ethEscrows.length === 0
+      ? { label: "Cashfree INR Committed", value: formatInrShort(totalCommittedPaise), note: "INR Cashfree Sandbox rail" }
+      : { label: "Total Committed", value: inrEscrows.length > 0 ? `${formatInrShort(totalCommittedPaise)} + ${totalCommittedWei} wei` : totalCommittedWei, note: inrEscrows.length > 0 ? "Cashfree INR + Sepolia wei" : "ETH Sepolia / local rail" },
+    inrEscrows.length > 0 && ethEscrows.length === 0
+      ? { label: "Active Held (INR)", value: formatInrShort(activeHeldPaise), note: "Paid & locked in Cashfree Sandbox" }
+      : { label: "Active Locked", value: inrEscrows.length > 0 ? `${formatInrShort(activeHeldPaise)} + ${activeHeldWei} wei` : activeHeldWei, note: "Funded & active escrows" },
     { label: "Pending Review", value: String(pendingReviewCount), note: `${disputes.length} open dispute(s)` },
   ];
 
@@ -168,6 +183,9 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
       id: e.id,
       title: e.title,
       status: e.status,
+      rail: e.rail,
+      currency: e.currency,
+      providerEscrowRef: e.providerEscrowRef,
       totalAmountWei: toMoneyString(e.totalAmount),
       milestoneCount: e.milestoneCount,
       completedMilestones: e.milestones.filter((m) => ["RELEASED", "SETTLED"].includes(m.status)).length,
@@ -199,6 +217,9 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
       escrowTitle: p.escrow.title,
       kind: p.kind,
       status: p.status,
+      rail: p.rail,
+      currency: p.currency,
+      providerPaymentId: p.providerPaymentId,
       amountWei: toMoneyString(p.amount),
       createdAt: p.createdAt.toISOString(),
     })),

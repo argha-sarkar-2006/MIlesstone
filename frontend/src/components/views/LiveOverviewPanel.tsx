@@ -1,4 +1,5 @@
 import React from "react";
+import { formatMoneyMinor } from "../../api";
 import { useDashboardOverview } from "../../hooks/useDashboardOverview";
 import type { DashboardRole } from "../../data/navigationData";
 import type { DashboardActionHandler, DashboardNavigation } from "../../types/dashboard";
@@ -117,6 +118,7 @@ export function LiveOverviewPanel({
                         <div className="role-record-main">
                           <strong>{e.title}</strong>
                           <span>
+                            {e.rail === "PROVIDER_INR" ? "Cashfree INR Sandbox · " : "Sepolia ETH · "}
                             {e.completedMilestones}/{e.milestoneCount} milestones completed · Auto-resolve:{" "}
                             {e.autoResolveEnabled ? "Enabled" : "Off"}
                           </span>
@@ -124,7 +126,7 @@ export function LiveOverviewPanel({
                         </div>
                         <div className="role-record-meta">
                           <span className="role-status-pill">{e.status}</span>
-                          <strong>{e.totalAmountWei} wei</strong>
+                          <strong>{formatMoneyMinor(e.totalAmountWei, e.currency, e.rail)}</strong>
                         </div>
                         <button
                           type="button"
@@ -170,11 +172,14 @@ export function LiveOverviewPanel({
                           <strong>
                             {p.kind} · {p.escrowTitle}
                           </strong>
-                          <small>{p.createdAt}</small>
+                          <small>
+                            {p.providerPaymentId ? `Ref: ${p.providerPaymentId} · ` : ""}
+                            {p.createdAt}
+                          </small>
                         </div>
                         <div className="role-record-meta">
                           <span className="role-status-pill">{p.status}</span>
-                          <strong>{p.amountWei} wei</strong>
+                          <strong>{formatMoneyMinor(p.amountWei, p.currency, p.rail)}</strong>
                         </div>
                       </article>
                     ))

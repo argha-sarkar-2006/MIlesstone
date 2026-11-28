@@ -1,5 +1,6 @@
 import { getAddress, type Address, type Hex } from "viem";
 import type { Prisma } from "@prisma/client";
+import { keccak256Canonical } from "../../shared/canonical";
 import type { Ctx, Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
 import { encodeCursor } from "../../shared/http/pagination";
@@ -26,6 +27,7 @@ export async function createEscrowDraft(
     title: string;
     description?: string;
     projectId?: string;
+    rail?: "TESTNET_SEPOLIA" | "TESTNET_LOCAL" | "PROVIDER_INR";
     client: { self: true } | { email?: string };
     freelancerMode: "NAMED" | "OPEN_INVITE";
     autoResolveEnabled?: boolean;
@@ -48,10 +50,22 @@ export async function createEscrowDraft(
     throw new ApiError("FEATURE_DISABLED", "Open invites are disabled; use NAMED freelancer mode");
   }
 
+  const rail =
+    input.rail ??
+    (Number(process.env.CHAIN_ID ?? 31337) === 11155111 ? "TESTNET_SEPOLIA" : "TESTNET_LOCAL");
+  const isProviderInr = rail === "PROVIDER_INR";
+  const currency = isProviderInr ? "INR" : "ETH";
+
   let total = 0n;
   for (const m of input.milestones) {
     assertUint128Positive(m.amountWei);
+    if (isProviderInr && m.amountWei < 100n) {
+      throw new ApiError("VALIDATION_FAILED", "Cashfree INR milestones must be at least 100 paise (₹1.00)");
+    }
     total += m.amountWei;
+  }
+  if (isProviderInr && total >= 9_223_372_036_854_775_807n) {
+    throw new ApiError("VALIDATION_FAILED", "INR escrow total exceeds int64 paise limit");
   }
 
   const autoResolve = Boolean(input.autoResolveEnabled);
@@ -62,8 +76,8 @@ export async function createEscrowDraft(
       title: input.title,
       description: input.description ?? null,
       status: "DRAFT",
-      rail: Number(process.env.CHAIN_ID ?? 31337) === 11155111 ? "TESTNET_SEPOLIA" : "TESTNET_LOCAL",
-      currency: "ETH",
+      rail,
+      currency,
       isTestnet: true,
       totalAmount: toDecimal(total),
       milestoneCount: input.milestones.length,
@@ -81,7 +95,7 @@ export async function createEscrowDraft(
           acceptanceCriteria: m.acceptanceCriteria as unknown as Prisma.InputJsonValue,
           criteriaStructured: areCriteriaStructured(m.acceptanceCriteria),
           amount: toDecimal(m.amountWei),
-          currency: "ETH",
+          currency,
           status: "PENDING",
         })),
       },
@@ -90,11 +104,13 @@ export async function createEscrowDraft(
   });
 
   if ("self" in input.client && input.client.self && ctx.actor.type === "USER") {
-    const wallet = await tx.walletLink.findFirst({
-      where: { userId: ctx.actor.userId },
-      orderBy: { verifiedAt: "desc" },
-    });
-    if (!wallet) {
+    const wallet = isProviderInr
+      ? null
+      : await tx.walletLink.findFirst({
+          where: { userId: ctx.actor.userId },
+          orderBy: { verifiedAt: "desc" },
+        });
+    if (!isProviderInr && !wallet) {
       throw new ApiError("WALLET_NOT_LINKED", "Link a wallet via SIWE before assigning self as client");
     }
     await tx.escrowParticipant.create({
@@ -102,13 +118,15 @@ export async function createEscrowDraft(
         escrowId: escrow.id,
         userId: ctx.actor.userId,
         role: "CLIENT",
-        walletAddress: wallet.address,
+        walletAddress: wallet?.address ?? null,
       },
     });
-    await tx.escrow.update({
-      where: { id: escrow.id },
-      data: { clientAddress: wallet.address },
-    });
+    if (wallet) {
+      await tx.escrow.update({
+        where: { id: escrow.id },
+        data: { clientAddress: wallet.address },
+      });
+    }
   }
 
   await auditRecord(
@@ -128,12 +146,14 @@ export async function createEscrowDraft(
     status: escrow.status,
     totalWei: total.toString(),
     rail: escrow.rail,
+    currency: escrow.currency,
     isTestnet: escrow.isTestnet,
     milestones: escrow.milestones.map((m) => ({
       id: m.id,
       index: m.index,
       title: m.title,
       amountWei: toMoneyString(m.amount),
+      currency: m.currency,
       criteriaStructured: m.criteriaStructured,
     })),
   };
@@ -177,7 +197,9 @@ export async function listEscrows(
       status: e.status,
       totalWei: toMoneyString(e.totalAmount),
       rail: e.rail,
+      currency: e.currency,
       isTestnet: e.isTestnet,
+      providerEscrowRef: e.providerEscrowRef,
       milestoneCount: e.milestoneCount,
       createdAt: e.createdAt.toISOString(),
     })),
@@ -212,7 +234,10 @@ export async function getEscrowDetail(ctx: Ctx, tx: Tx, escrowId: string) {
     termsHash: escrow.termsHash,
     totalWei: toMoneyString(escrow.totalAmount),
     rail: escrow.rail,
+    currency: escrow.currency,
     isTestnet: escrow.isTestnet,
+    providerEscrowRef: escrow.providerEscrowRef,
+    providerOrderStatus: escrow.providerOrderStatus,
     workWindowSec: escrow.workWindowSec,
     reviewWindowSec: escrow.reviewWindowSec,
     isOpenInvite: escrow.isOpenInvite,
@@ -222,7 +247,8 @@ export async function getEscrowDetail(ctx: Ctx, tx: Tx, escrowId: string) {
       role: p.role,
       userId: p.userId,
       name: p.user.name,
-      walletAddress: getAddress(p.walletAddress),
+      walletAddress: p.walletAddress ? getAddress(p.walletAddress) : null,
+      payoutBeneficiaryId: p.payoutBeneficiaryId,
     })),
     milestones: escrow.milestones.map((m) => ({
       id: m.id,
@@ -297,7 +323,95 @@ export async function acceptEscrowTerms(
   if (!escrow.isOpenInvite && !flP) {
     throw new ApiError("INVALID_STATE", "Named freelancer must accept the invite before funding");
   }
-  if (flP && flP.walletAddress.toLowerCase() === clientP.walletAddress.toLowerCase()) {
+
+  const isProviderInr = escrow.rail === "PROVIDER_INR";
+  if (isProviderInr) {
+    if (flP && flP.userId === clientP.userId) {
+      throw new ApiError("WALLET_MISMATCH", "Client and freelancer must be distinct accounts");
+    }
+    const parsedCriteria = escrow.milestones.map((m) =>
+      AcceptanceCriterionSchema.array().parse(m.acceptanceCriteria)
+    );
+    const computedHash = computeTermsHash({
+      escrowId: escrow.id,
+      title: escrow.title,
+      description: escrow.description,
+      clientAddress: clientP.userId,
+      freelancerAddress: flP?.userId ?? null,
+      isOpenInvite: escrow.isOpenInvite,
+      workWindowSec: escrow.workWindowSec,
+      reviewWindowSec: escrow.reviewWindowSec,
+      milestones: escrow.milestones.map((m, idx) => ({
+        index: m.index,
+        title: m.title,
+        description: m.description,
+        amountWei: toMoneyString(m.amount),
+        acceptanceCriteria: parsedCriteria[idx],
+      })),
+    });
+    if (input.termsHash && input.termsHash.toLowerCase() !== computedHash.toLowerCase()) {
+      throw new ApiError("VALIDATION_FAILED", "termsHash does not match current terms");
+    }
+
+    const fingerprint = keccak256Canonical({
+      rail: "PROVIDER_INR",
+      escrowId: escrow.id,
+      clientUserId: clientP.userId,
+      freelancerUserId: flP?.userId ?? null,
+      amountsPaise: escrow.milestones.map((m) => toMoneyString(m.amount)),
+    });
+    const policySnapshot = {
+      rail: "PROVIDER_INR",
+      provider: "cashfree",
+      maxAutoReleasePaise: Number(process.env.AUTO_RESOLVE_MAX_PAISE ?? 500_000),
+      version: 1,
+      autoResolveEnabled: escrow.autoResolveEnabled,
+    };
+
+    await tx.$executeRaw`
+      SELECT app_client_accept_terms(
+        ${escrow.id}::uuid,
+        ${input.version}::int,
+        ${computedHash}::char(66),
+        ${fingerprint}::char(66),
+        ${JSON.stringify(policySnapshot)}::jsonb,
+        NULL::uuid
+      )
+    `;
+
+    await tx.payment.create({
+      data: {
+        deploymentId: null,
+        escrowId: escrow.id,
+        kind: "FUNDING",
+        rail: "PROVIDER_INR",
+        currency: "INR",
+        isTestnet: escrow.isTestnet,
+        amount: escrow.totalAmount,
+        status: "CREATED",
+      },
+    });
+
+    await auditRecord(
+      tx,
+      {
+        action: "escrow.terms_accepted",
+        entityType: "escrow",
+        entityId: escrow.id,
+        fromState: "DRAFT",
+        toState: "AWAITING_FUNDING",
+        metadata: { escrowId: escrow.id, termsHash: computedHash, rail: "PROVIDER_INR" },
+      },
+      ctx
+    );
+
+    return { status: "AWAITING_FUNDING", termsHash: computedHash, deploymentId: null, rail: "PROVIDER_INR" };
+  }
+
+  if (!clientP.walletAddress) {
+    throw new ApiError("WALLET_NOT_LINKED", "Client wallet must be linked for EVM escrows");
+  }
+  if (flP && flP.walletAddress && flP.walletAddress.toLowerCase() === clientP.walletAddress.toLowerCase()) {
     throw new ApiError("WALLET_MISMATCH", "Client and freelancer wallets must differ");
   }
 
@@ -331,7 +445,7 @@ export async function acceptEscrowTerms(
     chainId: dep.chainId,
     contractAddress: getAddress(dep.address),
     clientAddress: getAddress(clientP.walletAddress),
-    freelancerAddress: flP
+    freelancerAddress: flP?.walletAddress
       ? getAddress(flP.walletAddress)
       : "0x0000000000000000000000000000000000000000",
     amountsWei: escrow.milestones.map((m) => BigInt(toMoneyString(m.amount))),

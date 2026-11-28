@@ -217,7 +217,7 @@ export async function acceptInvitation(
     });
     if (
       otherParticipant &&
-      otherParticipant.walletAddress.toLowerCase() === wallet.address.toLowerCase()
+      otherParticipant.walletAddress?.toLowerCase() === wallet.address.toLowerCase()
     ) {
       throw new ApiError(
         "WALLET_MISMATCH",

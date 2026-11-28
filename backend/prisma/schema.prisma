@@ -481,6 +481,7 @@ model User {
 
   clientObjections        ClientObjection[]
   settlementSignerProfile SettlementSignerProfile?
+  providerBeneficiary     ProviderBeneficiary?
 
   @@map("user")
 }
@@ -677,6 +678,8 @@ model Escrow {
   negotiationWindowSec Int?                 @map("negotiation_window_sec") // snapshot of contract immutable negotiationWindow()
   fundingFingerprint   String?              @unique @map("funding_fingerprint") @db.Char(66) // set in AWAITING_FUNDING, NULL after; see section 4.1
   fundingTxHash        String?              @unique @map("funding_tx_hash") @db.Char(66)
+  providerEscrowRef    String?              @unique @map("provider_escrow_ref") // e.g. Cashfree PG order_id for PROVIDER_INR
+  providerOrderStatus  String?              @map("provider_order_status")
 
   // lifecycle timestamps (write-once)
   awaitingFundingAt DateTime? @map("awaiting_funding_at")
@@ -720,12 +723,13 @@ model Escrow {
 model EscrowParticipant {
   id String @id @default(uuid()) @db.Uuid
 
-  escrowId      String          @map("escrow_id") @db.Uuid
-  userId        String          @map("user_id") @db.Uuid
-  role          ParticipantRole
-  walletAddress String          @map("wallet_address") @db.VarChar(42) // copied at bind time, never changes; must equal escrows(id).client/.freelancer
-  invitationId  String?         @map("invitation_id") @db.Uuid
-  joinedAt      DateTime        @default(now()) @map("joined_at")
+  escrowId            String          @map("escrow_id") @db.Uuid
+  userId              String          @map("user_id") @db.Uuid
+  role                ParticipantRole
+  walletAddress       String?         @map("wallet_address") @db.VarChar(42) // NULL on PROVIDER_INR; set for EVM rails
+  payoutBeneficiaryId String?         @map("payout_beneficiary_id")
+  invitationId        String?         @map("invitation_id") @db.Uuid
+  joinedAt            DateTime        @default(now()) @map("joined_at")
 
   escrow     Escrow      @relation(fields: [escrowId], references: [id])
   user       User        @relation(fields: [userId], references: [id])
@@ -1364,7 +1368,7 @@ model SettlementAuthorization {
 model Payment {
   id String @id @default(uuid()) @db.Uuid
 
-  deploymentId            String        @map("deployment_id") @db.Uuid // credits / Withdrawn are per contract
+  deploymentId            String?       @map("deployment_id") @db.Uuid // NULL on PROVIDER_INR; credits / Withdrawn are per contract on EVM
   escrowId                String        @map("escrow_id") @db.Uuid
   milestoneId             String?       @map("milestone_id") @db.Uuid // NULL for FUNDING and for the claimRefund/cancel refund
   settlementInstructionId String?       @map("settlement_instruction_id") @db.Uuid
@@ -1379,7 +1383,8 @@ model Payment {
   payeeUserId             String?       @map("payee_user_id") @db.Uuid
   sourceChainEventId      String?       @map("source_chain_event_id") @db.Uuid // EscrowCreated (FUNDING) or the crediting semantic event
   withdrawChainEventId    String?       @map("withdraw_chain_event_id") @db.Uuid // Withdrawn (same deployment, same payee) that covered this credit
-  providerPaymentId       String?       @map("provider_payment_id") // [DEFER] provider rail
+  providerPaymentId       String?       @map("provider_payment_id") // Cashfree order_id / transfer_id / refund_id
+  providerMetadata        Json?         @map("provider_metadata")
   failureReason           String?       @map("failure_reason")
   createdAt               DateTime      @default(now()) @map("created_at")
   fundedAt                DateTime?     @map("funded_at")
@@ -1392,13 +1397,14 @@ model Payment {
   escrow                Escrow                 @relation(fields: [escrowId], references: [id])
   milestone             Milestone?             @relation(fields: [milestoneId], references: [id])
   settlementInstruction SettlementInstruction? @relation(fields: [settlementInstructionId], references: [id])
-  deployment            ContractDeployment     @relation(fields: [deploymentId], references: [id])
+  deployment            ContractDeployment?    @relation(fields: [deploymentId], references: [id])
 
   @@unique([sourceChainEventId, kind])
   @@index([status])
   @@index([payeeAddress, status])
   @@index([escrowId, kind])
   @@index([deploymentId, payeeAddress, status])
+  @@index([providerPaymentId])
   @@map("payment")
 }
 
@@ -1408,7 +1414,7 @@ model Payment {
 model LedgerEntry {
   id String @id @default(uuid()) @db.Uuid
 
-  deploymentId String          @map("deployment_id") @db.Uuid
+  deploymentId String?         @map("deployment_id") @db.Uuid
   escrowId     String          @map("escrow_id") @db.Uuid
   milestoneId  String?         @map("milestone_id") @db.Uuid
   journalKey   String          @map("journal_key")
@@ -1423,15 +1429,37 @@ model LedgerEntry {
   memo         String?
   createdAt    DateTime        @default(now()) @map("created_at")
 
-  escrow     Escrow             @relation(fields: [escrowId], references: [id])
-  milestone  Milestone?         @relation(fields: [milestoneId], references: [id])
-  chainEvent ChainEvent?        @relation(fields: [chainEventId], references: [id])
-  deployment ContractDeployment @relation(fields: [deploymentId], references: [id])
+  escrow     Escrow              @relation(fields: [escrowId], references: [id])
+  milestone  Milestone?          @relation(fields: [milestoneId], references: [id])
+  chainEvent ChainEvent?         @relation(fields: [chainEventId], references: [id])
+  deployment ContractDeployment? @relation(fields: [deploymentId], references: [id])
 
   @@unique([journalKey, account, direction])
   @@index([escrowId, account])
   @@index([journalKey])
   @@map("ledger_entry")
+}
+
+/// Registered Cashfree Payouts V2 beneficiary for INR freelancer/client disbursements.
+model ProviderBeneficiary {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @unique @map("user_id") @db.Uuid
+  provider              String   @default("cashfree")
+  cashfreeBeneficiaryId String   @unique @map("cashfree_beneficiary_id")
+  beneficiaryName       String   @map("beneficiary_name")
+  accountLast4          String?  @map("account_last4") @db.VarChar(8)
+  ifsc                  String?  @db.VarChar(16)
+  vpa                   String?
+  email                 String
+  phone                 String   @db.VarChar(20)
+  status                String   @default("VERIFIED")
+  providerPayload       Json?    @map("provider_payload")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("provider_beneficiary")
 }
 
 /// [DEFER] licensed provider inbound webhooks.
