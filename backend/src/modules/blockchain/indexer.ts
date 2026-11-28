@@ -1,6 +1,5 @@
 import {
   decodeFunctionData,
-  getAddress,
   parseEventLogs,
   type Address,
   type Hex,
@@ -15,13 +14,72 @@ import { enqueue } from "../../shared/outbox/enqueue";
 import { DedupeKeys, JOB_NAMES, QUEUES } from "../../shared/queue/names";
 import { addSeconds, fromChainUnix, midpointDate } from "../../shared/time";
 import { milestoneEscrowAbi } from "../../generated/milestoneEscrow";
+import { disputeResolverAbi } from "../../generated/disputeResolver";
+import { evidenceRegistryAbi } from "../../generated/evidenceRegistry";
 import { insertAuditLog } from "../audit/repo";
 import { getPublicClient } from "./clients";
-import { isDr1Deployment, listAllDeployments } from "./deployments";
+import { deploymentAddresses, isDr1Deployment, listAllDeployments } from "./deployments";
 import { readEscrowSnapshot } from "./reads";
-import { roleNameFromHash } from "./roles";
+import { roleNameFromHash, type OnchainRoleKey } from "./roles";
 
-type ParsedEvent = ReturnType<typeof parseEventLogs<typeof milestoneEscrowAbi>>[number];
+type VaultEvent = ReturnType<typeof parseEventLogs<typeof milestoneEscrowAbi>>[number];
+type ResolverEvent = ReturnType<typeof parseEventLogs<typeof disputeResolverAbi>>[number];
+type RegistryEvent = ReturnType<typeof parseEventLogs<typeof evidenceRegistryAbi>>[number];
+
+/** Which contract of the split deployment emitted the log. Legacy single-contract deployments are all "vault". */
+type EventSource = "vault" | "resolver" | "registry";
+type ParsedEvent = (VaultEvent | ResolverEvent | RegistryEvent) & { source: EventSource };
+
+/**
+ * onchain_role has no contract column, so each role is mirrored only from the contract that owns it.
+ * AUTOMATION/PAUSER/DEFAULT_ADMIN also exist on the resolver/registry; those grants are kept in chain_event only.
+ */
+const ROLE_OWNER: Record<OnchainRoleKey, EventSource> = {
+  DEFAULT_ADMIN: "vault",
+  PAUSER: "vault",
+  AUTOMATION: "vault",
+  ARBITER: "resolver",
+  SETTLEMENT_SIGNER: "resolver",
+  EVIDENCE_ANCHOR: "registry",
+};
+
+const logKey = (l: { transactionHash: Hex | null; logIndex: number | null }) => `${l.transactionHash}:${l.logIndex}`;
+
+/**
+ * Decode each log with the ABI of the contract that emitted it. A legacy deployment (no resolver registered,
+ * e.g. 0xb68B…) emitted dispute and evidence events from the vault itself, so its vault logs fall back to the
+ * resolver and registry ABIs (identical event signatures).
+ */
+function decodeDeploymentLogs(dep: ContractDeployment, rawLogs: Log[]): ParsedEvent[] {
+  const vault = dep.address.toLowerCase();
+  const resolver = dep.disputeResolverAddress?.toLowerCase() ?? null;
+  const registry = dep.evidenceRegistryAddress?.toLowerCase() ?? null;
+  const legacy = !resolver;
+  const from = (addr: string | null) => (addr ? rawLogs.filter((l) => l.address.toLowerCase() === addr) : []);
+  const tag = <T extends VaultEvent | ResolverEvent | RegistryEvent>(evs: T[], source: EventSource) =>
+    evs.map((e) => Object.assign(e, { source }));
+
+  const vaultLogs = from(vault);
+  const out: ParsedEvent[] = tag(parseEventLogs({ abi: milestoneEscrowAbi, logs: vaultLogs, strict: true }), "vault");
+
+  if (legacy) {
+    const seen = new Set(out.map(logKey));
+    const rest = vaultLogs.filter((l) => !seen.has(logKey(l)));
+    const legacyDisputes = parseEventLogs({ abi: disputeResolverAbi, logs: rest, strict: true });
+    for (const e of legacyDisputes) seen.add(logKey(e));
+    out.push(...tag(legacyDisputes, "vault"));
+    out.push(
+      ...tag(
+        parseEventLogs({ abi: evidenceRegistryAbi, logs: rest.filter((l) => !seen.has(logKey(l))), strict: true }),
+        "vault"
+      )
+    );
+  } else {
+    out.push(...tag(parseEventLogs({ abi: disputeResolverAbi, logs: from(resolver), strict: true }), "resolver"));
+    out.push(...tag(parseEventLogs({ abi: evidenceRegistryAbi, logs: from(registry), strict: true }), "registry"));
+  }
+  return out;
+}
 
 function serializeArgs(args: Record<string, unknown>): Prisma.InputJsonObject {
   return JSON.parse(
@@ -138,7 +196,7 @@ async function handleEscrowCreated(
     : null;
 
   if (!escrow) {
-    const snap = await readEscrowSnapshot({ address: dep.address as Address }, args.id, ev.blockNumber!).catch(
+    const snap = await readEscrowSnapshot(dep, args.id, ev.blockNumber!).catch(
       () => null
     );
     if (snap) {
@@ -1079,6 +1137,178 @@ async function handleAIReviewRecorded(
   return escrow.id;
 }
 
+type EscrowWithRelations = NonNullable<Awaited<ReturnType<typeof resolveEscrowByChainId>>>;
+type MilestoneRow = EscrowWithRelations["milestones"][number];
+type SettlementResolution = "MUTUAL_SETTLEMENT" | "HUMAN_ARBITRATION" | "OBJECTIVE_SILENCE" | "REFUND";
+
+const RESOLUTION_BY_INDEX: readonly SettlementResolution[] = [
+  "MUTUAL_SETTLEMENT",
+  "HUMAN_ARBITRATION",
+  "OBJECTIVE_SILENCE",
+  "REFUND",
+];
+const OUTCOME_BY_RESOLUTION = {
+  MUTUAL_SETTLEMENT: "MUTUAL_SETTLEMENT",
+  HUMAN_ARBITRATION: "HUMAN_ARBITRATION",
+  OBJECTIVE_SILENCE: "OBJECTIVE_SILENCE",
+  REFUND: "FREELANCER_SILENCE_REFUND",
+} as const;
+const INSTRUCTION_TYPE_BY_RESOLUTION = {
+  MUTUAL_SETTLEMENT: "MUTUAL_SETTLEMENT",
+  HUMAN_ARBITRATION: "HUMAN_ARBITRATION",
+  OBJECTIVE_SILENCE: "OBJECTIVE_SILENCE",
+  REFUND: "MUTUAL_SETTLEMENT",
+} as const;
+
+/**
+ * Pays out one milestone in the DB: milestone row, settlement instruction, CREDITED payments, deadlines.
+ * Idempotent on milestone state: a cross-contract settlement emits resolver DisputeSettled and vault
+ * MilestoneSettled in the same tx, and whichever is applied first wins; the other is a no-op.
+ */
+async function applyMilestoneSettlement(
+  tx: Tx,
+  dep: ContractDeployment,
+  escrow: EscrowWithRelations,
+  milestone: MilestoneRow,
+  p: {
+    resType: SettlementResolution;
+    freelancerAmount: bigint;
+    clientAmount: bigint;
+    disputeId: string | null;
+    chainEventId: string;
+    blockTimestamp: Date;
+    txHash: Hex;
+    logIndex: number;
+    action: string;
+  }
+): Promise<boolean> {
+  const current = await tx.milestone.findUnique({ where: { id: milestone.id }, select: { status: true } });
+  if (!current || current.status === "SETTLED" || current.status === "REFUNDED") return false;
+
+  const msStatus = p.freelancerAmount > 0n ? "SETTLED" : "REFUNDED";
+  await tx.milestone.update({
+    where: { id: milestone.id },
+    data: {
+      status: msStatus,
+      onChainStatus: p.freelancerAmount > 0n ? "RELEASED" : "REFUNDED",
+      releasedAmount: toDecimal(p.freelancerAmount),
+      refundedAmount: toDecimal(p.clientAmount),
+      outcome: OUTCOME_BY_RESOLUTION[p.resType],
+      settledAt: p.blockTimestamp,
+      version: { increment: 1 },
+    },
+  });
+
+  if (p.resType === "OBJECTIVE_SILENCE") {
+    await tx.milestoneSubmission.updateMany({
+      where: { milestoneId: milestone.id, status: "ON_CHAIN" },
+      data: { status: "AUTO_RELEASED", decidedAt: p.blockTimestamp },
+    });
+  }
+
+  const liveInstr = await tx.settlementInstruction.findFirst({
+    where: { milestoneId: milestone.id, liveKey: milestone.id },
+  });
+  let instrId: string;
+  if (liveInstr) {
+    await tx.settlementInstruction.update({
+      where: { id: liveInstr.id },
+      data: {
+        status: "CONFIRMED",
+        liveKey: null,
+        resultChainEventId: p.chainEventId,
+        confirmedAt: p.blockTimestamp,
+      },
+    });
+    instrId = liveInstr.id;
+  } else {
+    const createdInstr = await tx.settlementInstruction.create({
+      data: {
+        escrowId: escrow.id,
+        milestoneId: milestone.id,
+        disputeId: p.disputeId,
+        type: INSTRUCTION_TYPE_BY_RESOLUTION[p.resType],
+        source: "CHAIN_OBSERVED",
+        status: "CONFIRMED",
+        rail: escrow.rail,
+        currency: escrow.currency,
+        frozenAmount: milestone.amount,
+        freelancerAmount: toDecimal(p.freelancerAmount),
+        clientAmount: toDecimal(p.clientAmount),
+        createdByType: "CHAIN",
+        resultChainEventId: p.chainEventId,
+        confirmedAt: p.blockTimestamp,
+      },
+    });
+    instrId = createdInstr.id;
+  }
+
+  if (p.freelancerAmount > 0n && escrow.freelancerAddress) {
+    const fl = escrow.participants.find((x) => x.role === "FREELANCER");
+    await tx.payment.create({
+      data: {
+        deploymentId: dep.id,
+        escrowId: escrow.id,
+        milestoneId: milestone.id,
+        settlementInstructionId: instrId,
+        kind: "RELEASE",
+        rail: escrow.rail,
+        currency: escrow.currency,
+        isTestnet: escrow.isTestnet,
+        amount: toDecimal(p.freelancerAmount),
+        status: "CREDITED",
+        payeeAddress: escrow.freelancerAddress,
+        payeeUserId: fl?.userId ?? null,
+        sourceChainEventId: p.chainEventId,
+        creditedAt: p.blockTimestamp,
+      },
+    });
+  }
+  if (p.clientAmount > 0n && escrow.clientAddress) {
+    const cl = escrow.participants.find((x) => x.role === "CLIENT");
+    await tx.payment.create({
+      data: {
+        deploymentId: dep.id,
+        escrowId: escrow.id,
+        milestoneId: milestone.id,
+        settlementInstructionId: instrId,
+        kind: "REFUND",
+        rail: escrow.rail,
+        currency: escrow.currency,
+        isTestnet: escrow.isTestnet,
+        amount: toDecimal(p.clientAmount),
+        status: "CREDITED",
+        payeeAddress: escrow.clientAddress,
+        payeeUserId: cl?.userId ?? null,
+        sourceChainEventId: p.chainEventId,
+        creditedAt: p.blockTimestamp,
+      },
+    });
+  }
+
+  await tx.deadline.updateMany({
+    where: { milestoneId: milestone.id, status: { in: ["PENDING", "REMINDED"] } },
+    data: {
+      status: "SATISFIED",
+      closedAt: p.blockTimestamp,
+      closeReason: p.resType === "OBJECTIVE_SILENCE" ? "auto_released" : "dispute_settled",
+    },
+  });
+
+  await recordChainAudit(tx, {
+    action: p.action,
+    entityType: "milestone",
+    entityId: milestone.id,
+    fromState: current.status,
+    toState: msStatus,
+    txHash: p.txHash,
+    logIndex: p.logIndex,
+    escrowId: escrow.id,
+  });
+  return true;
+}
+
+/** Resolver DisputeSettled: dispute-level state, then the (idempotent) milestone payout. */
 async function handleDisputeSettled(
   tx: Tx,
   dep: ContractDeployment,
@@ -1100,39 +1330,10 @@ async function handleDisputeSettled(
   const milestone = escrow.milestones.find((m) => m.index === Number(args.milestoneId));
   if (!milestone) return escrow.id;
 
-  const resMap = ["MUTUAL_SETTLEMENT", "HUMAN_ARBITRATION", "OBJECTIVE_SILENCE", "REFUND"] as const;
-  const outcomeMap = [
-    "MUTUAL_SETTLEMENT",
-    "HUMAN_ARBITRATION",
-    "OBJECTIVE_SILENCE",
-    "FREELANCER_SILENCE_REFUND",
-  ] as const;
-  const resType = resMap[Number(args.resolution)] ?? "MUTUAL_SETTLEMENT";
-  const outcome = outcomeMap[Number(args.resolution)] ?? "MUTUAL_SETTLEMENT";
-  const msStatus = args.freelancerAmount > 0n ? "SETTLED" : "REFUNDED";
-
-  await tx.milestone.update({
-    where: { id: milestone.id },
-    data: {
-      status: msStatus,
-      onChainStatus: args.freelancerAmount > 0n ? "RELEASED" : "REFUNDED",
-      releasedAmount: toDecimal(args.freelancerAmount),
-      refundedAmount: toDecimal(args.clientAmount),
-      outcome,
-      settledAt: blockTimestamp,
-      version: { increment: 1 },
-    },
-  });
-
-  if (resType === "OBJECTIVE_SILENCE") {
-    await tx.milestoneSubmission.updateMany({
-      where: { milestoneId: milestone.id, status: "ON_CHAIN" },
-      data: { status: "AUTO_RELEASED", decidedAt: blockTimestamp },
-    });
-  }
+  const resType = RESOLUTION_BY_INDEX[Number(args.resolution)] ?? "MUTUAL_SETTLEMENT";
 
   const dispute = await tx.dispute.findUnique({ where: { milestoneId: milestone.id } });
-  if (dispute) {
+  if (dispute && dispute.status !== "SETTLED") {
     await tx.dispute.update({
       where: { id: dispute.id },
       data: {
@@ -1146,16 +1347,16 @@ async function handleDisputeSettled(
         version: { increment: 1 },
       },
     });
-    if (resType === "MUTUAL_SETTLEMENT") {
-      await tx.disputeOffer.updateMany({
-        where: { disputeId: dispute.id, status: "STANDING" },
-        data: { status: "ACCEPTED", acceptedAt: blockTimestamp },
-      });
-      await tx.chainIntent.updateMany({
-        where: { disputeId: dispute.id, action: "ACCEPT_OFFER", status: { in: ["PREPARED", "SUBMITTED"] } },
-        data: { status: "CONFIRMED", resolvedChainEventId: chainEventId },
-      });
-    }
+  }
+  if (dispute && resType === "MUTUAL_SETTLEMENT") {
+    await tx.disputeOffer.updateMany({
+      where: { disputeId: dispute.id, status: "STANDING" },
+      data: { status: "ACCEPTED", acceptedAt: blockTimestamp },
+    });
+    await tx.chainIntent.updateMany({
+      where: { disputeId: dispute.id, action: "ACCEPT_OFFER", status: { in: ["PREPARED", "SUBMITTED"] } },
+      data: { status: "CONFIRMED", resolvedChainEventId: chainEventId },
+    });
   }
 
   if (resType === "HUMAN_ARBITRATION") {
@@ -1165,104 +1366,176 @@ async function handleDisputeSettled(
     });
   }
 
-  const liveInstr = await tx.settlementInstruction.findFirst({
-    where: { milestoneId: milestone.id, liveKey: milestone.id },
+  await applyMilestoneSettlement(tx, dep, escrow, milestone, {
+    resType,
+    freelancerAmount: args.freelancerAmount,
+    clientAmount: args.clientAmount,
+    disputeId: dispute?.id ?? null,
+    chainEventId,
+    blockTimestamp,
+    txHash,
+    logIndex: ev.logIndex!,
+    action: "dispute.settled",
   });
-  let instrId: string;
-  if (liveInstr) {
-    await tx.settlementInstruction.update({
-      where: { id: liveInstr.id },
-      data: {
-        status: "CONFIRMED",
-        liveKey: null,
-        resultChainEventId: chainEventId,
-        confirmedAt: blockTimestamp,
-      },
-    });
-    instrId = liveInstr.id;
-  } else {
-    const createdInstr = await tx.settlementInstruction.create({
-      data: {
-        escrowId: escrow.id,
-        milestoneId: milestone.id,
-        disputeId: dispute?.id ?? null,
-        type:
-          resType === "OBJECTIVE_SILENCE"
-            ? "OBJECTIVE_SILENCE"
-            : resType === "HUMAN_ARBITRATION"
-            ? "HUMAN_ARBITRATION"
-            : "MUTUAL_SETTLEMENT",
-        source: "CHAIN_OBSERVED",
-        status: "CONFIRMED",
-        rail: escrow.rail,
-        currency: escrow.currency,
-        frozenAmount: milestone.amount,
-        freelancerAmount: toDecimal(args.freelancerAmount),
-        clientAmount: toDecimal(args.clientAmount),
-        createdByType: "CHAIN",
-        resultChainEventId: chainEventId,
-        confirmedAt: blockTimestamp,
-      },
-    });
-    instrId = createdInstr.id;
-  }
 
-  if (args.freelancerAmount > 0n && escrow.freelancerAddress) {
-    const fl = escrow.participants.find((p) => p.role === "FREELANCER");
-    await tx.payment.create({
+  return escrow.id;
+}
+
+/**
+ * Vault MilestoneSettled (resolver called settleDispute). Normally a no-op because the resolver's
+ * DisputeSettled in the same tx (lower logIndex) already applied the payout; it only does the work if
+ * that sibling is missing.
+ */
+async function handleMilestoneSettled(
+  tx: Tx,
+  dep: ContractDeployment,
+  ev: ParsedEvent,
+  blockTimestamp: Date,
+  chainEventId: string,
+  txHash: Hex,
+  siblings: ParsedEvent[]
+) {
+  const args = ev.args as { id: bigint; milestoneId: bigint; freelancerAmount: bigint; clientAmount: bigint };
+  const escrow = await resolveEscrowByChainId(tx, dep, args.id);
+  if (!escrow) return null;
+  const milestone = escrow.milestones.find((m) => m.index === Number(args.milestoneId));
+  if (!milestone) return escrow.id;
+
+  const dispute = await tx.dispute.findUnique({ where: { milestoneId: milestone.id } });
+  const sibling = siblings.find((s) => {
+    if (s.eventName !== "DisputeSettled") return false;
+    const a = s.args as { id: bigint; milestoneId: bigint };
+    return a.id === args.id && a.milestoneId === args.milestoneId;
+  });
+  const resType: SettlementResolution = sibling
+    ? RESOLUTION_BY_INDEX[Number((sibling.args as { resolution: number }).resolution)] ?? "MUTUAL_SETTLEMENT"
+    : dispute?.onChainTier === "ARBITRATION"
+    ? "HUMAN_ARBITRATION"
+    : "MUTUAL_SETTLEMENT";
+
+  const applied = await applyMilestoneSettlement(tx, dep, escrow, milestone, {
+    resType,
+    freelancerAmount: args.freelancerAmount,
+    clientAmount: args.clientAmount,
+    disputeId: dispute?.id ?? null,
+    chainEventId,
+    blockTimestamp,
+    txHash,
+    logIndex: ev.logIndex!,
+    action: "milestone.settled",
+  });
+
+  if (applied && dispute && dispute.status !== "SETTLED") {
+    await tx.dispute.update({
+      where: { id: dispute.id },
       data: {
-        deploymentId: dep.id,
-        escrowId: escrow.id,
-        milestoneId: milestone.id,
-        settlementInstructionId: instrId,
-        kind: "RELEASE",
-        rail: escrow.rail,
-        currency: escrow.currency,
-        isTestnet: escrow.isTestnet,
-        amount: toDecimal(args.freelancerAmount),
-        status: "CREDITED",
-        payeeAddress: escrow.freelancerAddress,
-        payeeUserId: fl?.userId ?? null,
-        sourceChainEventId: chainEventId,
-        creditedAt: blockTimestamp,
-      },
-    });
-  }
-  if (args.clientAmount > 0n && escrow.clientAddress) {
-    const cl = escrow.participants.find((p) => p.role === "CLIENT");
-    await tx.payment.create({
-      data: {
-        deploymentId: dep.id,
-        escrowId: escrow.id,
-        milestoneId: milestone.id,
-        settlementInstructionId: instrId,
-        kind: "REFUND",
-        rail: escrow.rail,
-        currency: escrow.currency,
-        isTestnet: escrow.isTestnet,
-        amount: toDecimal(args.clientAmount),
-        status: "CREDITED",
-        payeeAddress: escrow.clientAddress,
-        payeeUserId: cl?.userId ?? null,
-        sourceChainEventId: chainEventId,
-        creditedAt: blockTimestamp,
+        status: "SETTLED",
+        onChainTier: "SETTLED",
+        resolutionType: resType,
+        freelancerAward: toDecimal(args.freelancerAmount),
+        clientAward: toDecimal(args.clientAmount),
+        settledAt: blockTimestamp,
+        version: { increment: 1 },
       },
     });
   }
 
-  await tx.deadline.updateMany({
-    where: {
-      milestoneId: milestone.id,
-      status: { in: ["PENDING", "REMINDED"] },
-    },
-    data: { status: "SATISFIED", closedAt: blockTimestamp, closeReason: "dispute_settled" },
+  return escrow.id;
+}
+
+/**
+ * Vault AutoReleased. aiPassed=true is the client-silence payout (the split vault no longer emits
+ * DisputeSettled(ObjectiveSilence)). aiPassed=false is followed in the same tx by MilestoneFrozen and the
+ * resolver's DisputeOpened(Arbitration), which handleDisputeOpened applies.
+ */
+async function handleAutoReleased(
+  tx: Tx,
+  dep: ContractDeployment,
+  ev: ParsedEvent,
+  blockTimestamp: Date,
+  chainEventId: string,
+  txHash: Hex,
+  siblings: ParsedEvent[]
+) {
+  const args = ev.args as { id: bigint; milestoneId: bigint; aiPassed: boolean };
+  const escrow = await resolveEscrowByChainId(tx, dep, args.id);
+  if (!escrow) return null;
+  const milestone = escrow.milestones.find((m) => m.index === Number(args.milestoneId));
+  if (!milestone) return escrow.id;
+
+  if (!args.aiPassed) {
+    await recordChainAudit(tx, {
+      action: "milestone.auto_release_failed",
+      entityType: "milestone",
+      entityId: milestone.id,
+      fromState: milestone.status,
+      toState: "DISPUTED",
+      txHash,
+      logIndex: ev.logIndex!,
+      escrowId: escrow.id,
+    });
+    return escrow.id;
+  }
+
+  // Legacy single-contract deployments also emitted DisputeSettled(ObjectiveSilence); that handler pays out.
+  if (siblings.some((s) => s.eventName === "DisputeSettled")) return escrow.id;
+
+  const freelancer = escrow.freelancerAddress?.toLowerCase();
+  const credited = siblings.find(
+    (s) => s.eventName === "Credited" && (s.args as { account: Address }).account.toLowerCase() === freelancer
+  );
+  const amount = credited
+    ? (credited.args as { amount: bigint }).amount
+    : BigInt(toMoneyString(milestone.amount));
+
+  await applyMilestoneSettlement(tx, dep, escrow, milestone, {
+    resType: "OBJECTIVE_SILENCE",
+    freelancerAmount: amount,
+    clientAmount: 0n,
+    disputeId: null,
+    chainEventId,
+    blockTimestamp,
+    txHash,
+    logIndex: ev.logIndex!,
+    action: "milestone.auto_released",
   });
+
+  await tx.dispute.updateMany({
+    where: { milestoneId: milestone.id, origin: "FREELANCER_REQUEST", status: "OPENED" },
+    data: { status: "CLOSED", closedAt: blockTimestamp, closeReason: "resolved_without_onchain_dispute" },
+  });
+
+  return escrow.id;
+}
+
+/** Vault MilestoneFrozen: the milestone is locked for a dispute (2nd rejection or failed autoRelease). */
+async function handleMilestoneFrozen(
+  tx: Tx,
+  dep: ContractDeployment,
+  ev: ParsedEvent,
+  _blockTimestamp: Date,
+  _chainEventId: string,
+  txHash: Hex
+) {
+  const args = ev.args as { id: bigint; milestoneId: bigint };
+  const escrow = await resolveEscrowByChainId(tx, dep, args.id);
+  if (!escrow) return null;
+  const milestone = escrow.milestones.find((m) => m.index === Number(args.milestoneId));
+  if (!milestone) return escrow.id;
+
+  if (milestone.status !== "DISPUTED" || milestone.onChainStatus !== "DISPUTED") {
+    await tx.milestone.update({
+      where: { id: milestone.id },
+      data: { status: "DISPUTED", onChainStatus: "DISPUTED", version: { increment: 1 } },
+    });
+  }
 
   await recordChainAudit(tx, {
-    action: "dispute.settled",
+    action: "milestone.frozen",
     entityType: "milestone",
     entityId: milestone.id,
-    toState: msStatus,
+    fromState: milestone.status,
+    toState: "DISPUTED",
     txHash,
     logIndex: ev.logIndex!,
     escrowId: escrow.id,
@@ -1418,6 +1691,7 @@ async function handleRoleChange(
   const args = ev.args as { role: Hex; account: Address };
   const roleName = roleNameFromHash(args.role);
   if (!roleName) return;
+  if (dep.disputeResolverAddress && ROLE_OWNER[roleName] !== ev.source) return;
 
   await tx.onchainRole.upsert({
     where: {
@@ -1476,17 +1750,15 @@ export async function pollDeployment(deploymentId: string): Promise<{ processedB
     }
     const toBlock = fromBlock + maxRange - 1n < safeHead ? fromBlock + maxRange - 1n : safeHead;
 
+    // One getLogs over vault + resolver + registry; a settlement's DisputeSettled (resolver) and
+    // MilestoneSettled/Credited (vault) then land in the same per-tx group below, ordered by logIndex.
     const rawLogs: Log[] = await client.getLogs({
-      address: getAddress(dep.address),
+      address: deploymentAddresses(dep),
       fromBlock,
       toBlock,
     });
 
-    const parsedLogs = parseEventLogs({
-      abi: milestoneEscrowAbi,
-      logs: rawLogs,
-      strict: true,
-    });
+    const parsedLogs = decodeDeploymentLogs(dep, rawLogs);
 
     const blocksMap = new Map<bigint, ParsedEvent[]>();
     for (const ev of parsedLogs) {
@@ -1524,7 +1796,7 @@ export async function pollDeployment(deploymentId: string): Promise<{ processedB
                 id, deployment_id, chain_id, contract_address, block_number, block_hash,
                 block_timestamp, tx_hash, tx_index, log_index, event_name, args, status
               ) VALUES (
-                gen_random_uuid(), ${dep.id}::uuid, ${dep.chainId}, ${dep.address.toLowerCase()},
+                gen_random_uuid(), ${dep.id}::uuid, ${dep.chainId}, ${ev.address.toLowerCase()},
                 ${bn}, ${block.hash ?? "0x" + "0".repeat(64)}, ${blockTs}, ${txHash.toLowerCase()},
                 ${txIndex}, ${logIndex}, ${ev.eventName}, ${JSON.stringify(serializeArgs(ev.args as Record<string, unknown>))}::jsonb, 'PENDING'
               )
@@ -1582,6 +1854,23 @@ export async function pollDeployment(deploymentId: string): Promise<{ processedB
                 break;
               case "DisputeSettled":
                 resolvedEscrowId = await handleDisputeSettled(tx, dep, ev, blockTs, chainEventId, txHash);
+                break;
+              case "MilestoneSettled":
+                resolvedEscrowId = await handleMilestoneSettled(
+                  tx,
+                  dep,
+                  ev,
+                  blockTs,
+                  chainEventId,
+                  txHash,
+                  siblings
+                );
+                break;
+              case "AutoReleased":
+                resolvedEscrowId = await handleAutoReleased(tx, dep, ev, blockTs, chainEventId, txHash, siblings);
+                break;
+              case "MilestoneFrozen":
+                resolvedEscrowId = await handleMilestoneFrozen(tx, dep, ev, blockTs, chainEventId, txHash);
                 break;
               case "Refunded":
                 resolvedEscrowId = await handleRefunded(tx, dep, ev, blockTs, chainEventId, txHash);
@@ -1647,16 +1936,20 @@ export async function pollDeployment(deploymentId: string): Promise<{ processedB
                 await handleRoleChange(tx, dep, ev, chainEventId, false);
                 break;
               case "Paused":
-                await tx.contractDeployment.update({
-                  where: { id: dep.id },
-                  data: { pausedAt: blockTs },
-                });
-                break;
               case "Unpaused":
-                await tx.contractDeployment.update({
-                  where: { id: dep.id },
-                  data: { unpausedAt: blockTs },
-                });
+                // pausedAt/unpausedAt gate vault timers (autoRelease pause grace). Resolver/registry pauses
+                // are kept in chain_event; health reads their paused() live.
+                if (ev.source === "vault") {
+                  await tx.contractDeployment.update({
+                    where: { id: dep.id },
+                    data: ev.eventName === "Paused" ? { pausedAt: blockTs } : { unpausedAt: blockTs },
+                  });
+                } else {
+                  logger.warn({ deploymentId: dep.id, source: ev.source, event: ev.eventName }, "indexer.contract_pause_changed");
+                }
+                break;
+              case "Credited":
+                // Payments are created by the settling handler (approve / autoRelease / settlement / refund).
                 break;
               default:
                 break;
