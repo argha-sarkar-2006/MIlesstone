@@ -1,31 +1,40 @@
 import { ethers, network } from "hardhat";
 import * as fs from "fs";
 
+/** Deploys the 3 MilestoneLock contracts, wires them, grants roles, writes deployments/<network>.json. */
 async function main() {
   const [deployer] = await ethers.getSigners();
   const grace = Number(process.env.GRACE_PERIOD_SECONDS ?? 60);
   const negotiation = Number(process.env.NEGOTIATION_WINDOW_SECONDS ?? 120);
+  const automation = process.env.AUTOMATION_ADDRESS ?? deployer.address;
 
-  const Factory = await ethers.getContractFactory("MilestoneEscrow");
-  const escrow = await Factory.deploy(deployer.address, grace, negotiation);
-  const tx = escrow.deploymentTransaction()!;
+  const escrow = await (await ethers.getContractFactory("MilestoneEscrow")).deploy(deployer.address, grace);
   await escrow.waitForDeployment();
-  const address = await escrow.getAddress();
+  const escrowAddr = await escrow.getAddress();
+  const resolver = await (await ethers.getContractFactory("DisputeResolver")).deploy(deployer.address, escrowAddr, negotiation);
+  await resolver.waitForDeployment();
+  const registry = await (await ethers.getContractFactory("EvidenceRegistry")).deploy(deployer.address, escrowAddr);
+  await registry.waitForDeployment();
+  const resolverAddr = await resolver.getAddress();
+  const registryAddr = await registry.getAddress();
 
-  const grants: [string, string | undefined][] = [
-    ["ARBITER_ROLE", process.env.ARBITER_ADDRESS],
-    ["SETTLEMENT_SIGNER_ROLE", process.env.SETTLEMENT_SIGNER_ADDRESS],
-    ["AUTOMATION_ROLE", process.env.AUTOMATION_ADDRESS ?? deployer.address],
-  ];
-  for (const [role, who] of grants) {
-    if (who) await (await escrow.grantRole(await (escrow as any)[role](), who)).wait();
-  }
+  await (await escrow.setDisputeResolver(resolverAddr)).wait();
+  await (await escrow.grantRole(await escrow.AUTOMATION_ROLE(), automation)).wait();
+  await (await resolver.grantRole(await resolver.AUTOMATION_ROLE(), automation)).wait();
+  if (process.env.ARBITER_ADDRESS) await (await resolver.grantRole(await resolver.ARBITER_ROLE(), process.env.ARBITER_ADDRESS)).wait();
+  if (process.env.SETTLEMENT_SIGNER_ADDRESS) await (await resolver.grantRole(await resolver.SETTLEMENT_SIGNER_ROLE(), process.env.SETTLEMENT_SIGNER_ADDRESS)).wait();
+  await (await registry.grantRole(await registry.EVIDENCE_ANCHOR_ROLE(), process.env.EVIDENCE_ANCHOR_ADDRESS ?? automation)).wait();
 
-  console.log(`Network:          ${network.name}`);
-  console.log(`Contract address: ${address}`);
-  console.log(`Deploy tx hash:   ${tx.hash}`);
+  const out = {
+    network: network.name,
+    MilestoneEscrow: { address: escrowAddr, deployTx: escrow.deploymentTransaction()!.hash },
+    DisputeResolver: { address: resolverAddr, deployTx: resolver.deploymentTransaction()!.hash },
+    EvidenceRegistry: { address: registryAddr, deployTx: registry.deploymentTransaction()!.hash },
+    grace, negotiation,
+  };
+  console.log(JSON.stringify(out, null, 2));
   fs.mkdirSync("deployments", { recursive: true });
-  fs.writeFileSync(`deployments/${network.name}.json`, JSON.stringify({ address, deployTx: tx.hash, grace, negotiation }, null, 2));
+  fs.writeFileSync(`deployments/${network.name}.json`, JSON.stringify(out, null, 2));
 }
 
 main().catch((e) => { console.error(e); process.exitCode = 1; });
