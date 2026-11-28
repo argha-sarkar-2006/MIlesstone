@@ -1,0 +1,6 @@
+{
+  "apiKey": "YOUR_API_KEY_HERE",
+  "projectId": "YOUR_PROJECT_ID_HERE",
+  "region": "us-central1",
+  "defaultDataset": "default"
+}

@@ -1,4 +1,84 @@
-export const FREELANCER_DATA = {
+// Freelancer dashboard data — fully typed TypeScript module.
+
+import type { Tone } from "./adminData";
+
+export type ActionVariant = "primary" | "secondary";
+
+export type DeliverableStatus = {
+  label: string;
+  tone: Tone;
+};
+
+export type Deliverable = {
+  id: string;
+  title: string;
+  status: DeliverableStatus;
+  projectLine: string;
+  /** Quoted revision feedback, present when status is "Revision requested". */
+  quote?: string;
+  /** Free-form note, present on in-progress or in-review items. */
+  note?: string;
+  amount: string;
+  dueText: string;
+  actionLabel: string;
+  actionVariant: ActionVariant;
+};
+
+export type AgreementStatus = {
+  label: string;
+  tone: Tone;
+};
+
+export type FundingStatus = {
+  label: string;
+  tone: Tone;
+};
+
+export type FreelancerProject = {
+  name: string;
+  client: string;
+  agreement: AgreementStatus;
+  completed: number;
+  active: number;
+  total: number;
+  ratio: string;
+  deadline: string;
+  funding: FundingStatus;
+};
+
+export type MoneyItem = {
+  label: string;
+  sub: string;
+  amount: string;
+  dotColor: string;
+};
+
+export type AgreementSpec = {
+  label: string;
+  value: string;
+};
+
+export type FreelancerData = {
+  header: {
+    greeting: string;
+    subtitle: string;
+  };
+  deliverables: Deliverable[];
+  projects: FreelancerProject[];
+  moneyOnItsWay: {
+    pendingAmount: string;
+    upsideText: string;
+    items: MoneyItem[];
+    approvedYear: string;
+  };
+  agreementToReview: {
+    title: string;
+    sub: string;
+    specs: AgreementSpec[];
+  };
+};
+
+export const FREELANCER_DATA: FreelancerData = {
   header: {
     greeting: "Morning, Marco",
     subtitle: "2 active projects · 9 assigned milestones · 7 projects completed",

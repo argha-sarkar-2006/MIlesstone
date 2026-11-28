@@ -1,0 +1,250 @@
+{
+  "adminData": {
+    "header": {
+      "greeting": "Good morning, Priya",
+      "subtitlePrefix": "Northstar Studio",
+      "updatedText": "Updated 2 min ago"
+    },
+    "kpisByRange": {
+      "30d": [
+        { "label": "Active projects", "value": "24", "delta": "+3" },
+        { "label": "Clients", "value": "17", "delta": "+2" },
+        { "label": "Freelancers", "value": "41", "delta": "+5" },
+        { "label": "Agreement value", "value": "$1.28M", "delta": "+12%" },
+        { "label": "Pending approvals", "value": "7" },
+        { "label": "Active disputes", "value": "2" }
+      ],
+      "90d": [
+        { "label": "Active projects", "value": "29", "delta": "+7" },
+        { "label": "Clients", "value": "21", "delta": "+4" },
+        { "label": "Freelancers", "value": "48", "delta": "+9" },
+        { "label": "Agreement value", "value": "$3.42M", "delta": "+18%" },
+        { "label": "Pending approvals", "value": "7" },
+        { "label": "Active disputes", "value": "3" }
+      ],
+      "YTD": [
+        { "label": "Active projects", "value": "38", "delta": "+14" },
+        { "label": "Clients", "value": "26", "delta": "+9" },
+        { "label": "Freelancers", "value": "62", "delta": "+19" },
+        { "label": "Agreement value", "value": "$6.84M", "delta": "+27%" },
+        { "label": "Pending approvals", "value": "7" },
+        { "label": "Active disputes", "value": "2" }
+      ]
+    },
+    "escrow": {
+      "totalHeld": "$412,380",
+      "fundedAgreementsNote": "Across 19 funded agreements",
+      "unfundedNote": "Committed but not yet funded · $186,000",
+      "segments": [
+        { "percent": 87.7, "color": "#0F9D6E" },
+        { "percent": 5.9, "color": "#1D5CE5" },
+        { "percent": 4.1, "color": "#0D9488" },
+        { "percent": 2.3, "color": "#DC2626" }
+      ],
+      "breakdown": [
+        { "label": "Held for upcoming milestones", "amount": "$361,880", "color": "#0F9D6E" },
+        { "label": "Submitted, awaiting client approval", "amount": "$24,100", "color": "#1D5CE5" },
+        { "label": "Approved, awaiting settlement signer", "amount": "$16,800", "color": "#0D9488" },
+        { "label": "Frozen in dispute", "amount": "$9,600", "color": "#DC2626" }
+      ],
+      "chartByRange": {
+        "30d": [
+          { "month": "Jun", "funded": 68, "released": 48 },
+          { "month": "Jul", "funded": 86, "released": 66 },
+          { "month": "Aug", "funded": 98, "released": 52 },
+          { "month": "Sep", "funded": 80, "released": 78 },
+          { "month": "Oct", "funded": 95, "released": 72 },
+          { "month": "Nov", "funded": 90, "released": 60 }
+        ],
+        "90d": [
+          { "month": "Jun", "funded": 62, "released": 44 },
+          { "month": "Jul", "funded": 82, "released": 60 },
+          { "month": "Aug", "funded": 92, "released": 56 },
+          { "month": "Sep", "funded": 84, "released": 72 },
+          { "month": "Oct", "funded": 96, "released": 79 },
+          { "month": "Nov", "funded": 94, "released": 68 }
+        ],
+        "YTD": [
+          { "month": "Jun", "funded": 74, "released": 52 },
+          { "month": "Jul", "funded": 88, "released": 70 },
+          { "month": "Aug", "funded": 94, "released": 64 },
+          { "month": "Sep", "funded": 78, "released": 75 },
+          { "month": "Oct", "funded": 92, "released": 81 },
+          { "month": "Nov", "funded": 98, "released": 73 }
+        ]
+      },
+      "policyNote": "Releases are authorized by the client's approval and the independent settlement signer. Admins can track, not release."
+    },
+    "activeProjects": [
+      {
+        "name": "Helio Checkout Rebuild",
+        "client": "Helio Commerce",
+        "completed": 2,
+        "active": 1,
+        "total": 5,
+        "activeTone": "active",
+        "ratio": "3/5",
+        "funded": "$84.0k",
+        "totalValue": "$84.0k",
+        "nextDue": "Dec 2",
+        "status": { "label": "Awaiting approval", "tone": "amber" }
+      },
+      {
+        "name": "Atlas Brand System",
+        "client": "Atlas Freight",
+        "completed": 4,
+        "active": 0,
+        "total": 6,
+        "ratio": "4/6",
+        "funded": "$36.5k",
+        "totalValue": "$36.5k",
+        "nextDue": "Nov 28",
+        "status": { "label": "On track", "tone": "green" }
+      },
+      {
+        "name": "Meridian Data Platform",
+        "client": "Meridian Health",
+        "completed": 1,
+        "active": 1,
+        "total": 6,
+        "activeTone": "active",
+        "ratio": "2/6",
+        "funded": "$114.0k",
+        "totalValue": "$152.0k",
+        "nextDue": "Dec 9",
+        "status": { "label": "Partially funded", "tone": "blue" }
+      },
+      {
+        "name": "Corvid Mobile App v2",
+        "client": "Corvid Labs",
+        "completed": 1,
+        "active": 1,
+        "total": 5,
+        "activeTone": "danger",
+        "ratio": "2/5",
+        "funded": "$48.0k",
+        "totalValue": "$48.0k",
+        "nextDue": "Nov 26",
+        "status": { "label": "In dispute", "tone": "red" }
+      },
+      {
+        "name": "Fernwood Marketing Site",
+        "client": "Fernwood & Co.",
+        "completed": 4,
+        "active": 0,
+        "total": 5,
+        "ratio": "4/5",
+        "funded": "$18.2k",
+        "totalValue": "$18.2k",
+        "nextDue": "Dec 5",
+        "status": { "label": "On track", "tone": "green" }
+      }
+    ],
+    "recentTransactions": [
+      { "type": "release", "iconTone": "green", "title": "Release · M4 · Type & color tokens", "sub": "Atlas Brand System · Sofia Lindqvist", "status": { "label": "Settled", "tone": "green" }, "amount": "-$7,300", "date": "Nov 23" },
+      { "type": "funding", "iconTone": "blue", "title": "Funding · M3–M4", "sub": "Meridian Data Platform · Meridian Health", "status": { "label": "Confirmed", "tone": "green" }, "amount": "+$38,000", "date": "Nov 22" },
+      { "type": "pending", "iconTone": "amber", "title": "Pending release · M3 · Cart & tax engine", "sub": "Helio Checkout Rebuild · Marco Bellini", "status": { "label": "Awaiting signer", "tone": "amber" }, "amount": "$16,800", "date": "Nov 22" },
+      { "type": "failed", "iconTone": "red", "title": "Failed · M1–M4", "sub": "Quanta Analytics Dashboard · Quanta Capital", "status": { "label": "Card declined", "tone": "red" }, "amount": "+$62,000", "date": "Nov 21" },
+      { "type": "refund", "iconTone": "neutral", "title": "Refund · M2 · Auth rework (partial)", "sub": "Corvid Mobile App v2 · Corvid Labs", "status": { "label": "Settled", "tone": "green" }, "amount": "$2,400", "date": "Nov 20" }
+    ],
+    "needsAttention": [
+      { "tone": "blue", "icon": "clock", "title": "M3 · Cart & tax engine submitted", "sub": "Helio Checkout · waiting on client 2d", "amount": "$16,800" },
+      { "tone": "red", "icon": "alert", "title": "Dispute DSP-118 · evidence due in 31h", "sub": "Corvid Mobile v2 · arbiter assigned", "amount": "$9,600" },
+      { "tone": "red", "icon": "card", "title": "Funding failed — card declined", "sub": "Quanta Analytics · AGR-2150", "amount": "$62,000" },
+      { "tone": "amber", "icon": "check", "title": "M5 · Icon set awaiting review", "sub": "Atlas Brand System · submitted today", "amount": "$7,300" },
+      { "tone": "neutral", "icon": "fileText", "title": "AGR-2211 awaiting freelancer signature", "sub": "Orbit CRM Migration · sent 3d ago", "amount": "$27,500" }
+    ],
+    "upcomingDeadlines": [
+      { "day": "Wed", "num": "26", "mon": "Nov", "title": "Offline sync", "project": "Corvid Mobile App v2", "amount": "$9,600", "status": "In dispute", "statusTone": "red" },
+      { "day": "Fri", "num": "28", "mon": "Nov", "title": "Iconography set", "project": "Atlas Brand System", "amount": "$7,300", "status": "Submitted", "statusTone": "blue" },
+      { "day": "Tue", "num": "2", "mon": "Dec", "title": "Payment flow QA", "project": "Helio Checkout Rebuild", "amount": "$16,800", "status": "3 of 5 criteria", "statusTone": "amber" },
+      { "day": "Fri", "num": "5", "mon": "Dec", "title": "Launch & handoff", "project": "Fernwood Marketing Site", "amount": "$3,640", "status": "On track", "statusTone": "green" },
+      { "day": "Tue", "num": "9", "mon": "Dec", "title": "Ingestion pipeline", "project": "Meridian Data Platform", "amount": "$38,000", "status": "Not yet funded", "statusTone": "amber" }
+    ],
+    "projectActivity": [
+      { "initials": "SL", "tone": "neutral", "actor": "Sofia Lindqvist", "action": "submitted", "target": "M5 · Icon set", "meta": "Atlas Brand System · 12m ago" },
+      { "initials": "PP", "tone": "green", "actor": "Peter Parker", "action": "approved", "target": "M3 · Cart & tax engine", "meta": "Helio Checkout Rebuild · 3d ago" }
+    ]
+  },
+  "clientData": {
+    "header": { "greeting": "Welcome back, Ethan", "subtitle": "Helio Commerce · 3 active projects with 2 organizations" },
+    "waitingForReview": [
+      { "id": "rev-m3", "title": "M3 · Cart & tax engine", "project": "Helio Checkout Rebuild", "freelancer": "Marco Bellini", "submittedText": "submitted 2 days ago", "progressPercent": 58, "metaText": "3 days left to review · 4 criteria · 6 files", "amount": "$16,800", "criteria": [
+        "Dynamic regional tax calculation for US, EU, and AU",
+        "Cart state persistence across guest-to-auth checkout",
+        "Promo code stacking guardrails and unit coverage",
+        "Zero P0/P1 regressions in checkout regression suite"
+      ], "attachments": ["tax-engine-v3.diff", "checkout-e2e-report.pdf", "4 additional files"] },
+      { "id": "rev-m1", "title": "M1 · Loyalty UX flows", "project": "Loyalty App MVP", "freelancer": "Owen Price", "submittedText": "submitted Today, 08:12", "progressPercent": 28, "metaText": "5 days left to review · 3 criteria · Figma link", "amount": "$13,500", "criteria": [
+        "Tier progression and points redemption mobile wireframes",
+        "Empty, pending, and reward-unlocked states",
+        "Design system token handoff in Figma"
+      ], "attachments": ["Figma prototype · Loyalty MVP v1.4"] }
+    ],
+    "funds": {
+      "heldAmount": "$69,000",
+      "segments": [
+        { "percent": 25.8, "color": "#0F9D6E" },
+        { "percent": 42.5, "color": "#1D5CE5" },
+        { "percent": 31.7, "color": "#E2E8F0" }
+      ],
+      "breakdown": [
+        { "label": "Total committed", "amount": "$162,500", "color": "#94A3B8" },
+        { "label": "Released to freelancers", "amount": "$42,000", "color": "#0F9D6E" },
+        { "label": "Funded and held", "amount": "$69,000", "color": "#1D5CE5" },
+        { "label": "Still to fund", "amount": "$51,500", "color": "#D97706" }
+      ],
+      "alertTitle": "2 agreements need funding",
+      "alertSubtitle": "Work starts once milestones are funded"
+    },
+    "projects": [
+      { "name": "Helio Checkout Rebuild", "organization": "Northstar Studio", "avatars": 2, "segments": ["done","done","active","empty"], "percent": "58%", "current": "M3 · Cart & tax engine", "nextDeadline": "Dec 2", "status": { "label": "Fully funded", "tone": "green" }, "fundingText": "$84.0k / $84.0k" },
+      { "name": "Loyalty App MVP", "organization": "Kestrel Digital", "avatars": 1, "segments": ["active","empty","empty","empty"], "percent": "22%", "current": "M1 · Loyalty UX flows", "nextDeadline": "Dec 12", "status": { "label": "$27,000 to fund", "tone": "amber" }, "fundingText": "$27.0k / $54.0k" },
+      { "name": "Product Photography Q1", "organization": "Northstar Studio", "avatars": 1, "segments": ["empty","empty","empty"], "percent": "0%", "current": "Starts after funding", "nextDeadline": "Jan 15", "status": { "label": "Not funded", "tone": "neutral" }, "fundingText": "$0 / $24.5k" }
+    ],
+    "upcomingDeadlines": [
+      { "date": "Nov 26", "title": "Review M3 · Cart & tax engine", "project": "Helio Checkout Rebuild", "owner": { "label": "On you", "tone": "blue" } },
+      { "date": "Nov 30", "title": "Fund M3–M4 · $27,000", "project": "Loyalty App MVP", "owner": { "label": "On you", "tone": "blue" } },
+      { "date": "Dec 2", "title": "M4 · Payment flow QA due", "project": "Helio Checkout Rebuild", "owner": { "label": "Freelancer", "tone": "neutral" } },
+      { "date": "Dec 12", "title": "M2 · Rewards engine due", "project": "Loyalty App MVP", "owner": { "label": "Freelancer", "tone": "neutral" } }
+    ],
+    "recentActivity": [
+      { "time": "2h", "segments": [ { "text": "Owen Price", "bold": true }, { "text": " submitted " }, { "text": "M1 · Loyalty UX flows", "bold": true } ] },
+      { "time": "1d", "segments": [ { "text": "Payment partner", "bold": true }, { "text": " confirmed your funding of " }, { "text": "$27,000", "bold": true } ] },
+      { "time": "2d", "segments": [ { "text": "Marco Bellini", "bold": true }, { "text": " submitted " }, { "text": "M3 · Cart & tax engine", "bold": true } ] },
+      { "time": "6d", "segments": [ { "text": "You approved " }, { "text": "M2 · Checkout UI", "bold": true } ] },
+      { "time": "1w", "segments": [ { "text": "Northstar Studio", "bold": true }, { "text": " sent agreement" } ] }
+    ]
+  },
+  "freelancerData": {
+    "header": { "greeting": "Morning, Marco", "subtitle": "2 active projects · 9 assigned milestones · 7 projects completed" },
+    "deliverables": [
+      { "id": "del-m2", "title": "M2 · Availability endpoints", "status": { "label": "Revision requested", "tone": "red" }, "projectLine": "Fernwood Booking API · Fernwood & Co.", "quote": "\"Timezone handling returns UTC for AU locations — please localize.\"", "amount": "$6,200", "dueText": "Due Nov 29 · 6 days", "actionLabel": "Respond", "actionVariant": "secondary" },
+      { "id": "del-m4", "title": "M4 · Payment flow QA", "status": { "label": "In progress", "tone": "blue" }, "projectLine": "Helio Checkout Rebuild · Helio Commerce", "note": "3 of 5 acceptance criteria ready", "amount": "$16,800", "dueText": "Due Dec 2 · 9 days", "actionLabel": "Submit", "actionVariant": "primary" },
+      { "id": "del-m3", "title": "M3 · Cart & tax engine", "status": { "label": "In client review", "tone": "amber" }, "projectLine": "Helio Checkout Rebuild · Helio Commerce", "note": "Auto-approves Nov 26 if the client does not respond", "amount": "$16,800", "dueText": "Submitted Nov 21", "actionLabel": "View", "actionVariant": "secondary" }
+    ],
+    "projects": [
+      { "name": "Helio Checkout Rebuild", "client": "Helio Commerce", "agreement": { "label": "Active", "tone": "green" }, "completed": 2, "active": 1, "total": 5, "ratio": "2/5", "deadline": "Dec 2", "funding": { "label": "Fully funded", "tone": "green" } },
+      { "name": "Fernwood Booking API", "client": "Fernwood & Co.", "agreement": { "label": "Active", "tone": "green" }, "completed": 1, "active": 1, "total": 3, "ratio": "1/3", "deadline": "Nov 29", "funding": { "label": "Fully funded", "tone": "green" } },
+      { "name": "Pulse Analytics SDK", "client": "Pulse Health", "agreement": { "label": "Needs signature", "tone": "amber" }, "completed": 0, "active": 0, "total": 3, "ratio": "0/3", "deadline": "Jan 20", "funding": { "label": "Not funded yet", "tone": "neutral" } }
+    ],
+    "moneyOnItsWay": {
+      "pendingAmount": "$9,600",
+      "upsideText": "+ $16,800 if M3 is approved",
+      "items": [
+        { "label": "Awaiting release", "sub": "Approved· settlement signer authorizing", "amount": "$4,800", "dotColor": "#D97706" },
+        { "label": "Processing", "sub": "Payment partner· expected Nov 25", "amount": "$4,800", "dotColor": "#1D5CE5" }
+      ],
+      "approvedYear": "$96,400"
+    },
+    "agreementToReview": {
+      "title": "Pulse Analytics SDK",
+      "sub": "Kestrel Digital· sent Nov 20",
+      "specs": [
+        { "label": "Total value", "value": "$22,000" },
+        { "label": "Milestones", "value": "3· Dec 15 – Jan 20" },
+        { "label": "Revisions", "value": "2 per milestone" }
+      ]
+    }
+  }
+}

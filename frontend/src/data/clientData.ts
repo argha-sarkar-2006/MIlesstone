@@ -1,4 +1,88 @@
-export const CLIENT_DATA = {
+// Client dashboard data — fully typed TypeScript module.
+
+import type { Tone } from "./adminData";
+
+export type FundsSegment = {
+  percent: number;
+  color: string;
+};
+
+export type FundsBreakdownItem = {
+  label: string;
+  amount: string;
+  color: string;
+};
+
+export type ReviewCriteria = string[];
+
+export type WaitingForReviewItem = {
+  id: string;
+  title: string;
+  project: string;
+  freelancer: string;
+  submittedText: string;
+  progressPercent: number;
+  metaText: string;
+  amount: string;
+  criteria: ReviewCriteria;
+  attachments: string[];
+};
+
+export type ProjectSegment = "done" | "active" | "empty";
+
+export type ClientProject = {
+  name: string;
+  organization: string;
+  avatars: number;
+  segments: ProjectSegment[];
+  percent: string;
+  current: string;
+  nextDeadline: string;
+  status: { label: string; tone: Tone };
+  fundingText: string;
+};
+
+export type OwnerPill = {
+  label: string;
+  tone: Tone;
+};
+
+export type ClientDeadline = {
+  date: string;
+  title: string;
+  project: string;
+  owner: OwnerPill;
+};
+
+export type ActivitySegment = {
+  text: string;
+  bold?: boolean;
+};
+
+export type ClientActivityItem = {
+  time: string;
+  segments: ActivitySegment[];
+};
+
+export type ClientData = {
+  header: {
+    greeting: string;
+    subtitle: string;
+  };
+  waitingForReview: WaitingForReviewItem[];
+  funds: {
+    heldAmount: string;
+    segments: FundsSegment[];
+    breakdown: FundsBreakdownItem[];
+    alertTitle: string;
+    alertSubtitle: string;
+  };
+  projects: ClientProject[];
+  upcomingDeadlines: ClientDeadline[];
+  recentActivity: ClientActivityItem[];
+};
+
+export const CLIENT_DATA: ClientData = {
   header: {
     greeting: "Welcome back, Ethan",
     subtitle: "Helio Commerce · 3 active projects with 2 organizations",
@@ -142,17 +226,11 @@ export const CLIENT_DATA = {
     },
     {
       time: "6d",
-      segments: [
-        { text: "You approved " },
-        { text: "M2 · Checkout UI", bold: true },
-      ],
+      segments: [{ text: "You approved " }, { text: "M2 · Checkout UI", bold: true }],
     },
     {
       time: "1w",
-      segments: [
-        { text: "Northstar Studio", bold: true },
-        { text: " sent agreement" },
-      ],
+      segments: [{ text: "Northstar Studio", bold: true }, { text: " sent agreement" }],
     },
   ],
 };

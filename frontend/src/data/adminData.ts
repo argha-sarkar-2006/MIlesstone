@@ -1,4 +1,114 @@
-export const ADMIN_DATA = {
+// Admin dashboard data — fully typed TypeScript module.
+
+export type Tone = "green" | "blue" | "amber" | "red" | "neutral";
+export type ActiveTone = "active" | "danger";
+export type TransactionType = "release" | "funding" | "pending" | "failed" | "refund";
+export type IconType = "clock" | "alert" | "card" | "check" | "fileText";
+
+export type KpiItem = {
+  label: string;
+  value: string;
+  delta?: string;
+};
+
+export type EscrowSegment = {
+  percent: number;
+  color: string;
+};
+
+export type EscrowBreakdownItem = {
+  label: string;
+  amount: string;
+  color: string;
+};
+
+export type ChartDataPoint = {
+  month: string;
+  funded: number;
+  released: number;
+};
+
+export type StatusPill = {
+  label: string;
+  tone: Tone;
+};
+
+export type ActiveProject = {
+  name: string;
+  client: string;
+  completed: number;
+  active: number;
+  total: number;
+  activeTone?: ActiveTone;
+  ratio: string;
+  funded: string;
+  totalValue: string;
+  nextDue: string;
+  status: StatusPill;
+};
+
+export type RecentTransaction = {
+  type: TransactionType;
+  iconTone: Tone;
+  title: string;
+  sub: string;
+  status: StatusPill;
+  amount: string;
+  date: string;
+};
+
+export type NeedsAttentionItem = {
+  tone: Tone;
+  icon: IconType;
+  title: string;
+  sub: string;
+  amount: string;
+};
+
+export type UpcomingDeadline = {
+  day: string;
+  num: string;
+  mon: string;
+  title: string;
+  project: string;
+  amount: string;
+  status: string;
+  statusTone: Tone;
+};
+
+export type ProjectActivityItem = {
+  initials: string;
+  tone: Tone;
+  actor: string;
+  action: string;
+  target: string;
+  meta: string;
+};
+
+export type AdminData = {
+  header: {
+    greeting: string;
+    subtitlePrefix: string;
+    updatedText: string;
+  };
+  kpisByRange: Record<"30d" | "90d" | "YTD", KpiItem[]>;
+  escrow: {
+    totalHeld: string;
+    fundedAgreementsNote: string;
+    unfundedNote: string;
+    segments: EscrowSegment[];
+    breakdown: EscrowBreakdownItem[];
+    chartByRange: Record<"30d" | "90d" | "YTD", ChartDataPoint[]>;
+    policyNote: string;
+  };
+  activeProjects: ActiveProject[];
+  recentTransactions: RecentTransaction[];
+  needsAttention: NeedsAttentionItem[];
+  upcomingDeadlines: UpcomingDeadline[];
+  projectActivity: ProjectActivityItem[];
+};
+
+export const ADMIN_DATA: AdminData = {
   header: {
     greeting: "Good morning, Priya",
     subtitlePrefix: "Northstar Studio",
