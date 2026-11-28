@@ -18,6 +18,7 @@ export type RouteOptions<TInput extends z.ZodTypeAny | undefined = undefined> = 
   auth: RouteAuthMode;
   org?: RouteOrgMode;
   idempotent?: boolean;
+  noTx?: boolean;
   permission?: string;
   rateLimit?: RateLimitClass;
   scope?: Exclude<CtxScope, "system">;
@@ -26,6 +27,24 @@ export type RouteOptions<TInput extends z.ZodTypeAny | undefined = undefined> = 
   input?: TInput;
   status?: number;
   templatePath?: string;
+};
+
+type CookieEntry =
+  | {
+      kind: "set";
+      name: string;
+      value: string;
+      options?: { httpOnly?: boolean; sameSite?: "lax" | "strict" | "none"; secure?: boolean; path?: string; maxAge?: number; expires?: Date };
+    }
+  | { kind: "delete"; name: string; path?: string };
+
+export type RouteCookieJar = {
+  set: (
+    name: string,
+    value: string,
+    options?: { httpOnly?: boolean; sameSite?: "lax" | "strict" | "none"; secure?: boolean; path?: string; maxAge?: number; expires?: Date }
+  ) => void;
+  delete: (name: string, path?: string) => void;
 };
 
 type RouteContext = {
@@ -72,6 +91,7 @@ async function authenticateRequest(req: NextRequest, mode: RouteAuthMode): Promi
       ctx: {
         requestId,
         actor: { type: "SYSTEM", actorId: "PUBLIC" },
+        accountRole: "CLIENT",
         platformRoles: [],
         scope: "user",
       },
@@ -97,8 +117,9 @@ async function authenticateRequest(req: NextRequest, mode: RouteAuthMode): Promi
 
     const keyRow = await basePrisma.apiKey.findFirst({
       where: { prefix, secretHash, revokedAt: null },
+      include: { createdBy: { select: { accountRole: true, disabledAt: true } } },
     });
-    if (!keyRow || (keyRow.expiresAt && keyRow.expiresAt <= new Date())) {
+    if (!keyRow || keyRow.createdBy.disabledAt || (keyRow.expiresAt && keyRow.expiresAt <= new Date())) {
       throw new ApiError("AUTH_REQUIRED", "Invalid or expired API key");
     }
 
@@ -115,6 +136,7 @@ async function authenticateRequest(req: NextRequest, mode: RouteAuthMode): Promi
           apiKeyId: keyRow.id,
           userId: keyRow.createdById,
         },
+        accountRole: keyRow.createdBy.accountRole,
         platformRoles: [],
         scope: "api_key",
       },
@@ -156,6 +178,7 @@ async function authenticateRequest(req: NextRequest, mode: RouteAuthMode): Promi
     ctx: {
       requestId,
       actor: { type: "USER", userId: session.userId },
+      accountRole: session.user.accountRole,
       platformRoles,
       scope: "user",
     },
@@ -172,11 +195,21 @@ export function route<TInput extends z.ZodTypeAny | undefined = undefined>(
     input: TInput extends z.ZodTypeAny ? z.infer<TInput> : undefined;
     params: Record<string, string>;
     req: NextRequest;
+    resCookies: RouteCookieJar;
   }) => Promise<unknown>
 ) {
   return async (req: NextRequest, routeCtx: RouteContext) => {
     const requestId = resolveRequestId(req.headers.get("x-request-id"));
     let idempotencyRecordId: string | null = null;
+    const cookieOps: CookieEntry[] = [];
+    const resCookies: RouteCookieJar = {
+      set: (name, value, cookieOpts) => {
+        cookieOps.push({ kind: "set", name, value, options: cookieOpts });
+      },
+      delete: (name, path) => {
+        cookieOps.push({ kind: "delete", name, path });
+      },
+    };
 
     try {
       const params = routeCtx?.params ? await routeCtx.params : {};
@@ -270,41 +303,58 @@ export function route<TInput extends z.ZodTypeAny | undefined = undefined>(
         idempotencyRecordId = acq.recordId;
       }
 
-      const result = await withTenant(fullCtx, async (tx) => {
-        const data = await handler({
-          ctx: fullCtx,
-          tx,
-          input: parsedInput as never,
-          params,
-          req,
-        });
-        const status = options.status ?? 200;
-        if (idempotencyRecordId) {
-          await completeIdempotency(tx, idempotencyRecordId, status, {
-            ok: true,
-            data,
-            meta: { requestId },
-          });
-        }
-        return data;
-      });
+      const result =
+        options.noTx && !options.idempotent
+          ? await handler({
+              ctx: fullCtx,
+              tx: null as unknown as Tx,
+              input: parsedInput as never,
+              params,
+              req,
+              resCookies,
+            })
+          : await withTenant(fullCtx, async (tx) => {
+              const data = await handler({
+                ctx: fullCtx,
+                tx,
+                input: parsedInput as never,
+                params,
+                req,
+                resCookies,
+              });
+              const status = options.status ?? 200;
+              if (idempotencyRecordId) {
+                await completeIdempotency(tx, idempotencyRecordId, status, {
+                  ok: true,
+                  data,
+                  meta: { requestId },
+                });
+              }
+              return data;
+            });
 
       const status = options.status ?? 200;
       const paginated = result as { items?: unknown; nextCursor?: string | null } | null;
-      if (
+      const response =
         paginated &&
         typeof paginated === "object" &&
         "nextCursor" in paginated &&
         "items" in paginated
-      ) {
-        return okResponse(
-          paginated.items,
-          { requestId, nextCursor: paginated.nextCursor ?? null },
-          status
-        );
-      }
+          ? okResponse(
+              paginated.items,
+              { requestId, nextCursor: paginated.nextCursor ?? null },
+              status
+            )
+          : okResponse(result, { requestId }, status);
 
-      return okResponse(result, { requestId }, status);
+      for (const op of cookieOps) {
+        if (op.kind === "set") {
+          response.cookies.set(op.name, op.value, op.options);
+        } else {
+          response.cookies.set(op.name, "", { path: op.path ?? "/", maxAge: 0 });
+        }
+      }
+      return response;
     } catch (err) {
       if (err instanceof ApiError) {
         if (idempotencyRecordId) {
@@ -339,7 +389,11 @@ export function route<TInput extends z.ZodTypeAny | undefined = undefined>(
       if (idempotencyRecordId) {
         await releaseIdempotencyOnError(idempotencyRecordId).catch(() => {});
       }
-      return errorResponse(new ApiError("INTERNAL", "Internal server error"), requestId);
+      const message =
+        process.env.NODE_ENV !== "production" && err instanceof Error
+          ? err.message
+          : "Internal server error";
+      return errorResponse(new ApiError("INTERNAL", message), requestId);
     }
   };
 }

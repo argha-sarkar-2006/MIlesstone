@@ -1,6 +1,8 @@
 import React from "react";
+import { useAuth } from "../../auth/AuthContext";
 import { FREELANCER_DATA } from "../../data/freelancerData";
 import { Icon } from "../shared/Icons";
+import { LiveOverviewPanel } from "../views/LiveOverviewPanel";
 import { NextDeliverablesCard } from "./NextDeliverablesCard";
 import { FreelancerProjectsTable } from "./FreelancerProjectsTable";
 import { MoneyOnItsWayCard } from "./MoneyOnItsWayCard";
@@ -9,6 +11,20 @@ import type { DashboardProps } from "../../types/dashboard";
 import type { FreelancerDeliverable } from "../../types/dashboard";
 
 export function FreelancerDashboard({ searchQuery, onNavigate, onActionModal }: DashboardProps) {
+  const { status } = useAuth();
+  if (status === "authenticated") {
+    return (
+      <LiveOverviewPanel
+        role="freelancer"
+        title="Freelancer Overview"
+        subtitle="Active deliverables, submission deadlines, earnings, and disputes"
+        primaryActionLabel="New escrow draft"
+        searchQuery={searchQuery}
+        onNavigate={onNavigate}
+        onActionModal={onActionModal}
+      />
+    );
+  }
   const q = searchQuery.trim().toLowerCase();
 
   const deliverables = q

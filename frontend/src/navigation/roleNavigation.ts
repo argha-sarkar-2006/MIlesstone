@@ -19,6 +19,7 @@ export function useRoleNavigation(role: DashboardRole) {
   const [activePage, setActivePage] = useState(() => getRolePage(role));
 
   useEffect(() => {
+    setActivePage(getRolePage(role));
     const syncRoute = () => setActivePage(getRolePage(role));
     window.addEventListener("popstate", syncRoute);
     return () => window.removeEventListener("popstate", syncRoute);

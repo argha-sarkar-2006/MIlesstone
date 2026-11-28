@@ -1,10 +1,184 @@
-import React from "react";
-import { Icon } from "../shared/Icons";
+import React, { useEffect, useState } from "react";
+import {
+  createApiKey,
+  createEscrowDraft,
+  createWebhookEndpoint,
+  markNotificationRead,
+} from "../../api";
+import { useAuth } from "../../auth/AuthContext";
+import { useLiveDashboard } from "../../roles/LiveDashboardContext";
 import type { DashboardAction } from "../../types/dashboard";
+import { Icon } from "../shared/Icons";
+import {
+  DisputeInspectView,
+  EscrowInspectView,
+  EvidenceInspectView,
+  EvidenceUploadView,
+  InvitationViews,
+  MilestoneInspectView,
+  PayoutWithdrawView,
+} from "./LiveActionViews";
 
-type Props = { modal: DashboardAction | null; onClose: () => void; onConfirm: (actionName: string) => void };
+type Props = {
+  modal: DashboardAction | null;
+  onClose: () => void;
+  onConfirm: (actionName: string) => void;
+};
+
 export function ActionModal({ modal, onClose, onConfirm }: Props) {
+  const { status, linkWalletWithBrowser } = useAuth();
+  const liveCtx = useLiveDashboard();
+  const isLiveAction = status === "authenticated" && Boolean(modal?.liveKind);
+
+  const [escrowTitle, setEscrowTitle] = useState("Website Redesign MVP");
+  const [milestoneTitle, setMilestoneTitle] = useState("UI Prototype & Code");
+  const [amountWei, setAmountWei] = useState("5000000000000000");
+  const [autoResolve, setAutoResolve] = useState(true);
+  const [apiKeyName, setApiKeyName] = useState("Dashboard Automation Key");
+  const [webhookUrl, setWebhookUrl] = useState("https://example.com/webhooks/milestonelock");
+  const [submitting, setSubmitting] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setErrMsg(null);
+    setSubmitting(false);
+  }, [modal]);
+
   if (!modal) return null;
+
+  const completeLive = (msg: string) => {
+    liveCtx?.triggerRefresh();
+    onConfirm(msg);
+  };
+
+  const handleSimpleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modal.liveKind) return;
+    setSubmitting(true);
+    setErrMsg(null);
+    try {
+      if (modal.liveKind === "create_escrow") {
+        const created = await createEscrowDraft({
+          title: escrowTitle.trim(),
+          autoResolveEnabled: autoResolve,
+          workWindowSeconds: 86400,
+          reviewWindowSeconds: 86400,
+          milestones: [
+            {
+              title: milestoneTitle.trim(),
+              amountWei: amountWei.trim(),
+              acceptanceCriteria: [
+                {
+                  id: "c1",
+                  text: "Deliver verified PDF/ZIP specification",
+                  kind: "OBJECTIVE",
+                  checkMethod: { type: "FILE_PRESENT", mime: "application/pdf" },
+                },
+              ],
+            },
+          ],
+        });
+        completeLive(`Created escrow draft "${created.title}" (${created.status})`);
+      } else if (modal.liveKind === "create_api_key") {
+        const created = await createApiKey({
+          name: apiKeyName.trim(),
+          scopes: ["escrow:read", "escrow:write"],
+        });
+        completeLive(`Created API key ${created.prefix}... (secret: ${created.secret})`);
+      } else if (modal.liveKind === "create_webhook") {
+        const created = await createWebhookEndpoint({
+          url: webhookUrl.trim(),
+          description: "Dashboard registered webhook",
+        });
+        completeLive(`Webhook registered for ${created.endpoint.url}`);
+      } else if (modal.liveKind === "link_wallet") {
+        const address = await linkWalletWithBrowser();
+        completeLive(`Linked SIWE wallet ${address}`);
+      } else if (modal.liveKind === "mark_notification_read" && modal.recordId) {
+        await markNotificationRead(modal.recordId);
+        completeLive("Notification marked read");
+      }
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Action failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const renderLiveBody = () => {
+    switch (modal.liveKind) {
+      case "inspect_escrow":
+        return <EscrowInspectView modal={modal} onSuccess={completeLive} />;
+      case "inspect_milestone":
+        return <MilestoneInspectView modal={modal} onSuccess={completeLive} />;
+      case "inspect_dispute":
+        return <DisputeInspectView modal={modal} onSuccess={completeLive} />;
+      case "upload_evidence":
+        return <EvidenceUploadView onSuccess={completeLive} />;
+      case "inspect_evidence":
+        return <EvidenceInspectView modal={modal} onSuccess={completeLive} />;
+      case "withdraw_payout":
+        return <PayoutWithdrawView onSuccess={completeLive} />;
+      case "invite_participant":
+        return <InvitationViews mode="invite" defaultRole={modal.defaultRole} onSuccess={completeLive} />;
+      case "accept_invitation":
+        return <InvitationViews mode="accept" onSuccess={completeLive} />;
+      default:
+        return (
+          <form onSubmit={handleSimpleSubmit}>
+            <div className="modal-body" style={{ display: "grid", gap: 12 }}>
+              <p style={{ margin: 0 }}>{modal.description}</p>
+
+              {modal.liveKind === "create_escrow" && (
+                <>
+                  <label className="form-field">
+                    <span>Escrow / Project Title</span>
+                    <input value={escrowTitle} onChange={(e) => setEscrowTitle(e.target.value)} required minLength={2} />
+                  </label>
+                  <label className="form-field">
+                    <span>Milestone 1 Title</span>
+                    <input value={milestoneTitle} onChange={(e) => setMilestoneTitle(e.target.value)} required minLength={1} />
+                  </label>
+                  <label className="form-field">
+                    <span>Milestone 1 Amount (wei)</span>
+                    <input value={amountWei} onChange={(e) => setAmountWei(e.target.value)} required pattern="^[1-9][0-9]*$" />
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                    <input type="checkbox" checked={autoResolve} onChange={(e) => setAutoResolve(e.target.checked)} />
+                    <span>Enable per-escrow AI auto-resolution consent</span>
+                  </label>
+                </>
+              )}
+
+              {modal.liveKind === "create_api_key" && (
+                <label className="form-field">
+                  <span>API Key Name</span>
+                  <input value={apiKeyName} onChange={(e) => setApiKeyName(e.target.value)} required minLength={1} />
+                </label>
+              )}
+
+              {modal.liveKind === "create_webhook" && (
+                <label className="form-field">
+                  <span>HTTPS Endpoint URL</span>
+                  <input type="url" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} required />
+                </label>
+              )}
+
+              {errMsg && <div className="login-alert login-alert-error">{errMsg}</div>}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+                {submitting ? "Submitting…" : modal.confirmLabel || "Submit"}
+              </button>
+            </div>
+          </form>
+        );
+    }
+  };
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
@@ -22,45 +196,51 @@ export function ActionModal({ modal, onClose, onConfirm }: Props) {
           </button>
         </div>
 
-        <div className="modal-body">
-          <p style={{ margin: "0 0 12px" }}>{modal.description}</p>
-          {modal.bullets && modal.bullets.length > 0 && (
-            <ul style={{ margin: "0 0 12px", paddingLeft: 18 }}>
-              {modal.bullets.map((b, i) => (
-                <li key={i} style={{ marginBottom: 4 }}>
-                  {b}
-                </li>
-              ))}
-            </ul>
-          )}
-          {modal.meta && (
-            <div className="info-callout" style={{ marginTop: 8 }}>
-              {modal.meta}
+        {isLiveAction ? (
+          renderLiveBody()
+        ) : (
+          <>
+            <div className="modal-body">
+              <p style={{ margin: "0 0 12px" }}>{modal.description}</p>
+              {modal.bullets && modal.bullets.length > 0 && (
+                <ul style={{ margin: "0 0 12px", paddingLeft: 18 }}>
+                  {modal.bullets.map((b, i) => (
+                    <li key={i} style={{ marginBottom: 4 }}>
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {modal.meta && (
+                <div className="info-callout" style={{ marginTop: 8 }}>
+                  {modal.meta}
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="modal-footer">
-          {modal.secondaryLabel && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onConfirm(modal.secondaryLabel ?? "Continue")}
-            >
-              {modal.secondaryLabel}
-            </button>
-          )}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onConfirm(modal.confirmLabel || "Done")}
-          >
-            {modal.confirmLabel || "Confirm"}
-          </button>
-        </div>
+            <div className="modal-footer">
+              {modal.secondaryLabel && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onConfirm(modal.secondaryLabel ?? "Continue")}
+                >
+                  {modal.secondaryLabel}
+                </button>
+              )}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onConfirm(modal.confirmLabel || "Done")}
+              >
+                {modal.confirmLabel || "Confirm"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

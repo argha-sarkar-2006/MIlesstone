@@ -1,6 +1,8 @@
 import React from "react";
+import { useAuth } from "../../auth/AuthContext";
 import { CLIENT_DATA } from "../../data/clientData";
 import { Icon } from "../shared/Icons";
+import { LiveOverviewPanel } from "../views/LiveOverviewPanel";
 import { WaitingForReviewCard } from "./WaitingForReviewCard";
 import { ClientFundsCard } from "./ClientFundsCard";
 import { ClientProjectsGrid } from "./ClientProjectsGrid";
@@ -10,6 +12,20 @@ import type { DashboardProps } from "../../types/dashboard";
 import type { ClientReview } from "../../types/dashboard";
 
 export function ClientDashboard({ searchQuery, onNavigate, onActionModal }: DashboardProps) {
+  const { status } = useAuth();
+  if (status === "authenticated") {
+    return (
+      <LiveOverviewPanel
+        role="client"
+        title="Client Overview"
+        subtitle="Funded escrows, deliverable reviews, deadlines, and disputes"
+        primaryActionLabel="New agreement"
+        searchQuery={searchQuery}
+        onNavigate={onNavigate}
+        onActionModal={onActionModal}
+      />
+    );
+  }
   const q = searchQuery.trim().toLowerCase();
 
   const reviews = q

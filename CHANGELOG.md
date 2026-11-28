@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-11-29 — Role-locked authentication, real domain modals & live dashboard integration
+
+### Added
+
+- Database `AccountRole` (`ADMIN`, `CLIENT`, `FREELANCER`) and scrypt `passwordHash` migration (`backend/prisma/migrations/0005_user_auth_role`) with password hashing utility (`backend/src/modules/identity/password.ts`) and seeded credentials (`backend/prisma/seed.ts`).
+- `POST /api/v1/auth/register` (`backend/src/app/api/v1/auth/register/route.ts`) and `provider: "email"` one-time code issuance on `POST /api/v1/auth/challenge`.
+- `AuthProvider` (`frontend/src/auth/AuthContext.tsx`) and `LoginPage` (`frontend/src/components/auth/LoginPage.tsx`) supporting Email + Password Sign In, Client/Freelancer Registration, Wallet (SIWE), and Email Code (OTP).
+- Full interactive domain workflows in `frontend/src/components/views/LiveActionViews.tsx` and `ActionModal.tsx` covering escrow inspection/terms/funding/acceptance/cancel/refund/discard/invites, milestone review/revision/objection/dispute/submissions, Tier 1 dispute offers, presigned evidence upload & signed download, SIWE wallet linking, payout withdrawal, API keys, and webhooks.
+- Live Vite dev proxy (`frontend/vite.config.ts`) forwarding `/api`, `/docs`, and `/swagger-ui` to `VITE_API_URL`.
+
+### Changed
+
+- Removed passwordless `demo` login bypasses, unauthenticated offline-demo preview access, and the sidebar role switcher (`admin | client | freelancer`); locked both backend (`assertRoleAccess` in `dashboard/service.ts`) and frontend (`allowedRoleFromSession` in `frontend/src/main.tsx`, `Sidebar.tsx`, `TopBar.tsx`) to the authenticated user's assigned role.
+- Moved SIWE login challenge storage into PostgreSQL `VerificationToken` and added `noTx: true` on `/api/v1/auth/{login,challenge,logout}` in `backend/src/shared/http/route.ts`.
+- Cleaned user-facing frontend UI copy to remove raw endpoint paths and internal database jargon, and removed stray JSON-Server/root config files (`db.json`, `dak-config.json`, root `vite.config.ts`).
+
+### Validation
+
+- `backend/`: `npm run db:migrate`, `npm run db:seed`, `npx prisma generate`, `npm run typecheck`, `npm run lint`, `npm test` (6 files, 20 tests), and `npm run build` — passed.
+- `frontend/`: `npm run typecheck` and `npm run build` (121 modules) — passed.
+
+## 2026-11-28 — Swagger OpenAPI documentation, single versioned POST login & dashboard page APIs
+
+### Added
+
+- Interactive **Swagger UI** served at `/docs` (with `/api/v1/docs` redirect and bundled assets in `backend/public/swagger-ui/`) and **OpenAPI 3.0.3** spec at `GET /api/v1/openapi.json` (`backend/src/modules/openapi/`).
+- **Single unified versioned login** under `/api/v1/auth/`:
+  - `POST /api/v1/auth/login` (`siwe`, `token`, and `DEMO_MODE`-gated `demo` providers) issuing HTTP-only session cookies and returning role-based dashboard access (`availableDashboards`).
+  - `POST /api/v1/auth/challenge` (Redis-backed SIWE login nonce + EIP-4361 message), `POST /api/v1/auth/logout`, and `GET /api/v1/auth/session`.
+- **Dashboard & per-page APIs** under `backend/src/modules/dashboard/`:
+  - `GET /api/v1/dashboard`, `GET /api/v1/dashboard/{role}/overview`, and `GET /api/v1/dashboard/{role}/pages/{page}` covering every `admin` (14 pages), `client` (12 pages), and `freelancer` (13 pages) route, all documented individually in Swagger UI alongside every `/api/v1/*` domain endpoint.
+- Unit test suite (`backend/tests/unit/openapi-and-dashboard.test.ts`) verifying 100% OpenAPI route coverage across `backend/src/app/api/v1/` and dashboard role mappings.
+
+### Changed
+
+- Extended `backend/src/shared/http/route.ts` with `resCookies` so versioned auth handlers can set/clear session cookies while returning the standard response envelope.
+- Updated `backend/src/app/page.tsx` with direct links to `/docs`, `/api/v1/openapi.json`, and `/api/v1/health`.
+
+### Validation
+
+- `backend/`: `npm run typecheck`, `npm run lint`, `npm test` (6 files, 20 tests), and `npm run build` — passed.
+
 ## 2026-11-28 — Backend service, MVP scoping, Tier 3 contract fix, and frontend folder cleanup
 
 ### Added

@@ -1,7 +1,14 @@
 import React from "react";
-import { ROLES } from "../../data/navigationData";
+import { useAuth } from "../../auth/AuthContext";
+import { ROLES, type DashboardRole } from "../../data/navigationData";
 import { Icon } from "../shared/Icons";
-import type { DashboardRole, NavigationGroup } from "../../data/navigationData";
+
+function initialsFrom(name: string | null | undefined, fallback: string) {
+  if (!name) return fallback;
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
 
 export function Sidebar({
   activeRole,
@@ -9,8 +16,20 @@ export function Sidebar({
   onNavChange,
   isOpen,
   onClose,
-}: { activeRole: DashboardRole; activeNav: string; onNavChange: (page: string) => void; isOpen: boolean; onClose: () => void }) {
+}: {
+  activeRole: DashboardRole;
+  activeNav: string;
+  onNavChange: (page: string) => void;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  const { session, logout } = useAuth();
   const roleConfig = ROLES[activeRole];
+
+  const displayName = session?.user.name ?? session?.user.email ?? roleConfig.userName;
+  const displayEmail = session?.user.email ?? roleConfig.userEmail;
+  const displayInitials = initialsFrom(session?.user.name ?? session?.user.email, roleConfig.userInitials);
+
   return (
     <>
       {isOpen && <div className="sidebar-backdrop" onClick={onClose} />}
@@ -24,10 +43,12 @@ export function Sidebar({
 
         <div className="switcher-wrap">
           <div className="switcher-btn" aria-label={`${roleConfig.roleBadge} dashboard`}>
-            <span className="switcher-avatar">{roleConfig.workspaceInitials}</span>
+            <span className="switcher-avatar">{displayInitials}</span>
             <span className="switcher-info">
-              <span className="switcher-title">{roleConfig.workspaceName}</span>
-              <span className="switcher-role-badge">{roleConfig.roleBadge}</span>
+              <span className="switcher-title">{displayName}</span>
+              <span className="switcher-role-badge">
+                {activeRole === "admin" ? "Admin" : roleConfig.roleBadge}
+              </span>
             </span>
           </div>
         </div>
@@ -52,12 +73,6 @@ export function Sidebar({
                       <Icon name={item.icon} size={15} />
                     </span>
                     <span className="nav-item-label">{item.label}</span>
-                    {typeof item.count === "number" && (
-                      <span className="nav-count">{item.count}</span>
-                    )}
-                    {typeof item.alertCount === "number" && (
-                      <span className="nav-alert-badge">{item.alertCount}</span>
-                    )}
                   </button>
                 );
               })}
@@ -66,11 +81,19 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
-          <span className="footer-avatar">{roleConfig.userInitials}</span>
+          <span className="footer-avatar">{displayInitials}</span>
           <div className="footer-user">
-            <div className="footer-name">{roleConfig.userName}</div>
-            <div className="footer-email">{roleConfig.userEmail}</div>
+            <div className="footer-name">{displayName}</div>
+            <div className="footer-email">{displayEmail}</div>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ padding: "0 8px", height: 28, fontSize: 11 }}
+            onClick={() => void logout()}
+          >
+            Sign out
+          </button>
         </div>
       </aside>
     </>
