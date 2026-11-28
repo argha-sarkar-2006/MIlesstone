@@ -65,3 +65,17 @@ export async function withSystem<T>(
   logger.debug({ reason, requestId: opts?.requestId }, "withSystem transaction");
   return withTenant(systemCtx(reason, opts?.requestId), fn, opts);
 }
+
+/**
+ * Run a server-side bookkeeping write under the `system` RLS scope inside the caller's transaction,
+ * then restore the caller's scope. Only use it AFTER the caller's authorization has been checked
+ * (e.g. a consumed invitation token, a verified escrow participant): RLS stays strict everywhere else.
+ */
+export async function withSystemScope<T>(tx: Tx, ctx: Ctx, fn: () => Promise<T>): Promise<T> {
+  await tx.$executeRaw`SELECT set_config('app.scope', 'system', true)`;
+  try {
+    return await fn();
+  } finally {
+    await tx.$executeRaw`SELECT set_config('app.scope', ${ctx.scope}, true)`;
+  }
+}

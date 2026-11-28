@@ -510,10 +510,14 @@ export async function createMilestoneSubmission(
   milestoneId: string,
   input: { notes?: string; evidenceVersionIds: string[] }
 ) {
-  return apiRequest<{ id: string; attempt: number; manifestCid: string }>(`/api/v1/milestones/${milestoneId}/submissions`, {
+  // The API wraps the row: { submission: { id, attempt, manifestCid, merkleRoot } }.
+  const res = await apiRequest<{
+    submission: { id: string; attempt: number; manifestCid: string; merkleRoot: string | null };
+  }>(`/api/v1/milestones/${milestoneId}/submissions`, {
     method: "POST",
     body: JSON.stringify(input),
   });
+  return res.submission;
 }
 
 export async function prepareSubmitProof(milestoneId: string, submissionId: string, walletId: string) {

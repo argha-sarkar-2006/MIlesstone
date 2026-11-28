@@ -29,7 +29,9 @@ export function okResponse<T>(
   status = 200,
   headers?: Record<string, string>
 ): NextResponse<SuccessEnvelope<T>> {
-  return NextResponse.json(
+  // Prisma BigInt columns (chain ids, block numbers, wei) would make NextResponse.json throw;
+  // the API's wire format for those is a decimal string.
+  const body = JSON.stringify(
     {
       ok: true,
       data,
@@ -38,14 +40,16 @@ export function okResponse<T>(
         ...(meta.nextCursor !== undefined ? { nextCursor: meta.nextCursor } : {}),
       },
     },
-    {
-      status,
-      headers: {
-        "X-Request-Id": meta.requestId,
-        ...headers,
-      },
-    }
+    (_key, value) => (typeof value === "bigint" ? value.toString() : value)
   );
+  return new NextResponse(body, {
+    status,
+    headers: {
+      "content-type": "application/json",
+      "X-Request-Id": meta.requestId,
+      ...headers,
+    },
+  }) as NextResponse<SuccessEnvelope<T>>;
 }
 
 export function errorResponse(

@@ -61,10 +61,10 @@ async function rescheduleDeadline(tx: Tx, d: Deadline, delayMs: number) {
 
 export async function fireDeadline(deadlineId: string): Promise<void> {
   await withSystem("deadlines.fire", async (tx) => {
-    const rows = await tx.$queryRaw<Deadline[]>`
-      SELECT * FROM deadline WHERE id = ${deadlineId}::uuid FOR UPDATE
-    `;
-    const d = rows[0];
+    // Lock the row, then load it through Prisma: a raw `SELECT *` returns snake_case columns
+    // (act_at, escrow_id, ...), so fields like `d.actAt` were undefined and every fire crashed.
+    await tx.$queryRaw`SELECT id FROM deadline WHERE id = ${deadlineId}::uuid FOR UPDATE`;
+    const d = await tx.deadline.findUnique({ where: { id: deadlineId } });
     if (!d || !["PENDING", "REMINDED"].includes(d.status)) return;
 
     const lagSec = (Date.now() - d.actAt.getTime()) / 1000;

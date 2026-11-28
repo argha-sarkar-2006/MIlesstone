@@ -154,6 +154,23 @@ export function PageFrame({ page, searchQuery, onAction }: Props) {
               className="btn btn-secondary"
               onClick={() =>
                 onAction({
+                  title: "Link Wallet (SIWE)",
+                  description:
+                    "Sign a Sign-In with Ethereum message in your browser wallet to link it. A linked wallet is required before creating, funding or accepting a Sepolia escrow.",
+                  confirmLabel: "Link Wallet",
+                  liveKind: "link_wallet",
+                })
+              }
+            >
+              <span>Link Wallet</span>
+            </button>
+          )}
+          {isLive && pageKey === "settings" && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() =>
+                onAction({
                   title: "Register Webhook Endpoint",
                   description: "Register an HTTPS endpoint for MilestoneLock webhook events.",
                   confirmLabel: "Create Webhook",

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ActorType, ContractDeployment, SnapshotPurpose } from "@prisma/client";
 import type { Hex } from "viem";
 import { evidenceRegistryAbi } from "../../generated/evidenceRegistry";
-import type { Ctx, Tx } from "../../shared/db/context";
+import { withSystemScope, type Ctx, type Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
 import { toMoneyString } from "../../shared/money";
 import { enqueue } from "../../shared/outbox/enqueue";
@@ -16,6 +16,11 @@ import {
   getEvidenceBucket,
   headEvidenceObject,
 } from "./storage";
+
+/** frozen_by_id is a user UUID column; system actors ("SYSTEM:...") are recorded via frozenByType only. */
+function frozenByUserId(actorId: string | null | undefined): string | null {
+  return actorId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorId) ? actorId : null;
+}
 
 export async function requestEvidenceUpload(
   ctx: Ctx,
@@ -122,10 +127,14 @@ export async function requestEvidenceUpload(
     },
   });
 
-  await tx.evidence.update({
-    where: { id: evidence.id },
-    data: { currentVersion: nextVer },
-  });
+  // RLS lets participants insert evidence but only `system` update it; the caller was verified as a
+  // participant above, so bump the version counter under a scoped system write.
+  await withSystemScope(tx, ctx, () =>
+    tx.evidence.update({
+      where: { id: evidence.id },
+      data: { currentVersion: nextVer },
+    })
+  );
 
   return {
     evidenceId: evidence.id,
@@ -377,7 +386,7 @@ export async function freezeEvidenceSnapshot(
         merkleRoot: emptyRoot,
         itemCount: 0,
         frozenByType: params.actorType,
-        frozenById: params.actorId ?? null,
+        frozenById: frozenByUserId(params.actorId),
       },
     });
   }
@@ -394,7 +403,7 @@ export async function freezeEvidenceSnapshot(
       merkleRoot: root,
       itemCount: leaves.length,
       frozenByType: params.actorType,
-      frozenById: params.actorId ?? null,
+      frozenById: frozenByUserId(params.actorId),
       items: {
         create: leaves.map((l) => ({
           evidenceVersionId: l.evidenceVersionId,

@@ -1,6 +1,6 @@
 import type { InvitationPurpose } from "@prisma/client";
 import { getAddress } from "viem";
-import type { Ctx, Tx } from "../../shared/db/context";
+import { withSystemScope, type Ctx, type Tx } from "../../shared/db/context";
 import { sha256Bytes } from "../../shared/canonical";
 import { ApiError } from "../../shared/http/errors";
 import { newInviteToken } from "../../shared/ids";
@@ -244,18 +244,15 @@ export async function acceptInvitation(
     // RLS `escrow_write` only lets the escrow's creator update it, but the invitee (not the creator)
     // is the actor here. The token was just consumed and its email checked above, so record the
     // invitee's wallet under a short-lived system scope, then restore the caller's scope.
-    await tx.$executeRaw`SELECT set_config('app.scope', 'system', true)`;
-    try {
-      await tx.escrow.update({
-        where: { id: inv.escrow_id },
+    await withSystemScope(tx, ctx, () =>
+      tx.escrow.update({
+        where: { id: inv.escrow_id! },
         data:
           role === "FREELANCER"
             ? { freelancerAddress: wallet.address.toLowerCase() }
             : { clientAddress: wallet.address.toLowerCase() },
-      });
-    } finally {
-      await tx.$executeRaw`SELECT set_config('app.scope', ${ctx.scope}, true)`;
-    }
+      })
+    );
 
     await tx.deadline.updateMany({
       where: { subjectId: inv.id, kind: "INVITATION_EXPIRY", status: { in: ["PENDING", "REMINDED"] } },
