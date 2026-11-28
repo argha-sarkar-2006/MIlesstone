@@ -1,16 +1,19 @@
 {
   "network": "sepolia",
   "MilestoneEscrow": {
-    "address": "0x2fE4a99CD8644184F002A13c5983d6c85D323f40",
-    "deployTx": "0x23244af360f1fb4cb80ed254d8974ebf7f2012141d92d542dd08bf57a6d7adf2"
+    "address": "0x35fefaDe9c239EA79996be582242B3AFA38B2eeD",
+    "deployTx": "0x9d7077edc57d9773d78f938e28a15e3d83b315a1ebbb32823f1f6564810ba407",
+    "linkes": "https://sepolia.etherscan.io/tx/0x280921ff8ea39bcb10f4158ba976d5d4f01d3bb5457161efa1e7c5649c3bb55a"
   },
   "DisputeResolver": {
-    "address": "0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9",
-    "deployTx": "0xecd1f16a19e29546f9bc330916373b1b68ee16725a2d01daa46e80d7d7a4ce5b"
+    "address": "0x472E68150b802aAdC77d447F89169344Bf034F6A",
+    "deployTx": "0x435fe25a33251f7ee16cc6034da83953c3a1ba0935cb4a1cb36d926e17ca9078",
+    "linkes": "https://sepolia.etherscan.io/tx/0x435fe25a33251f7ee16cc6034da83953c3a1ba0935cb4a1cb36d926e17ca9078"
   },
   "EvidenceRegistry": {
-    "address": "0x4EE921e1005C309Df681E667CFc03F302629dbFb",
-    "deployTx": "0xc9bb4a7a19e33c83d377736373b64c30ab55e019c9cc68e8f9ce47c9d40a5174"
+    "address": "0x453494423f92d40e56b6989cDD02CBBD0d1c1F57",
+    "deployTx": "0x85907d0f3d2e5efa128a6897c47020c7d08615354da67f3cd5a3980f9092cbba",
+    "linkes": "https://sepolia.etherscan.io/tx/0x85907d0f3d2e5efa128a6897c47020c7d08615354da67f3cd5a3980f9092cbba"
   },
   "grace": 120,
   "negotiation": 120

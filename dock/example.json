@@ -1,0 +1,1276 @@
+{
+  "info": {
+    "title": "MilestoneLock API — example requests",
+    "version": "0.1.0",
+    "source": "backend-design.md §5 (REST API) and §6.4 (prepare → sign → submit → confirm)",
+    "baseUrl": "http://localhost:3000/api/v1",
+    "productionBaseUrl": "https://api.milestonelock.com/v1",
+    "notes": [
+      "Design-stage examples: the backend is not built yet, so treat these as the contract between frontend and backend.",
+      "Money: wei and every uint256 are decimal strings. Provider rail uses amountMinor + currency (INR paise).",
+      "Time: ISO-8601 UTC with Z. Chain deadlines are also given as deadlineUnix (seconds).",
+      "Every POST/PATCH/DELETE needs an Idempotency-Key (UUIDv4), except Auth.js routes and /wallets/siwe/*.",
+      "Org-scoped list/create routes need X-Org-Id. Resource routes derive the org from the row.",
+      "'*/prepare' routes return a PreparedTx. The browser wallet sends tx exactly, then calls /chain/intents/:intentId/submit with the txHash. Only the indexer changes domain state.",
+      "Tags: DEMO = needed for the hackathon demo, LITE = reduced version, CUT = deferred."
+    ]
+  },
+
+  "conventions": {
+    "headers": {
+      "session": { "Cookie": "authjs.session-token=<session>", "Content-Type": "application/json" },
+      "apiKey": { "Authorization": "Bearer ml_test_<keyId>_<secret>", "Content-Type": "application/json" },
+      "write": { "Idempotency-Key": "0b8e5c4a-6f1d-4a2b-9c3e-7d8f9a0b1c2d" },
+      "orgScoped": { "X-Org-Id": "8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01" },
+      "optional": { "X-Request-Id": "req_01JDXQ7Z8K4M2N" }
+    },
+    "envelope": {
+      "success": {
+        "ok": true,
+        "data": {},
+        "meta": { "requestId": "req_01JDXQ7Z8K4M2N", "nextCursor": null }
+      },
+      "error": {
+        "ok": false,
+        "error": {
+          "code": "CHAIN_PRECONDITION_FAILED",
+          "message": "Milestone 1 is not Submitted on-chain.",
+          "details": { "chainError": "WrongMilestoneStatus" },
+          "retryable": false
+        },
+        "meta": { "requestId": "req_01JDXQ7Z8K4M2N" }
+      }
+    },
+    "pagination": { "query": "?limit=20&cursor=<opaque base64url>", "limits": "1–100", "nextCursor": "meta.nextCursor, null on the last page" },
+    "preparedTxResponse": {
+      "intentId": "5f0c9a1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b",
+      "action": "SUBMIT_PROOF",
+      "tx": {
+        "chainId": 11155111,
+        "to": "0xb68B276D9bCCa40BFb7045Ba520dB2651CC9AD59",
+        "data": "0x5a0c3f2e…",
+        "value": "0"
+      },
+      "call": { "functionName": "submitProof", "args": ["12", "bafkreigh2akiscaildc…"] },
+      "expectedFrom": "0xAbC0000000000000000000000000000000000001",
+      "gasEstimate": "96000",
+      "chainDeadlineUnix": 1764068400,
+      "expiresAt": "2026-11-28T10:15:00.000Z",
+      "isTestnet": true
+    },
+    "sampleIds": {
+      "orgId": "8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01",
+      "userId": "1a2b3c4d-5e6f-4a70-8b91-c2d3e4f5a6b7",
+      "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182",
+      "escrowId": "e1a2b3c4-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+      "milestoneId": "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+      "submissionId": "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a",
+      "disputeId": "d1e2f3a4-b5c6-4d7e-8f90-a1b2c3d4e5f6",
+      "offerId": "0f1e2d3c-4b5a-4697-8877-665544332211",
+      "evidenceVersionId": "ab12cd34-ef56-4a78-9b0c-1d2e3f4a5b6c",
+      "assignmentId": "a55e1234-5678-4abc-9def-0123456789ab",
+      "decisionId": "dec01234-5678-4abc-9def-0123456789ab",
+      "instructionId": "51a7e000-1111-4222-8333-444455556666",
+      "deploymentId": "dep00000-0000-4000-8000-0000000000b6",
+      "invitationToken": "inv_7Qk2mZ9xPcR4tW8yB1nL"
+    }
+  },
+
+  "endpoints": {
+    "sessionAndWallets": [
+      {
+        "name": "getMe",
+        "method": "GET",
+        "path": "/me",
+        "auth": "session",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "{ user, memberships[], platformRoles[], wallets[] }"
+      },
+      {
+        "name": "siweNonce",
+        "method": "POST",
+        "path": "/wallets/siwe/nonce",
+        "auth": "session",
+        "tag": "DEMO",
+        "headers": ["session"],
+        "request": { "address": "0xAbC0000000000000000000000000000000000001" },
+        "returns": "{ nonce, message, expiresAt }"
+      },
+      {
+        "name": "siweVerify",
+        "method": "POST",
+        "path": "/wallets/siwe/verify",
+        "auth": "session",
+        "tag": "DEMO",
+        "headers": ["session"],
+        "request": {
+          "message": "localhost:3000 wants you to sign in with your Ethereum account:\n0xAbC0000000000000000000000000000000000001\n\nLink this wallet to MilestoneLock.\n\nURI: http://localhost:3000\nVersion: 1\nChain ID: 11155111\nNonce: 8f3k2LmQ9xZ\nIssued At: 2026-11-28T10:00:00.000Z",
+          "signature": "0x9c1f…(65-byte hex)…1b"
+        },
+        "returns": "{ wallet }"
+      },
+      {
+        "name": "listWallets",
+        "method": "GET",
+        "path": "/wallets",
+        "auth": "session",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "own wallet_link rows"
+      },
+      {
+        "name": "unlinkWallet",
+        "method": "DELETE",
+        "path": "/wallets/:walletId",
+        "examplePath": "/wallets/2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182",
+        "auth": "session",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": null,
+        "errors": ["409 WALLET_IN_USE"]
+      }
+    ],
+
+    "organizations": [
+      {
+        "name": "createOrg",
+        "method": "POST",
+        "path": "/orgs",
+        "auth": "session",
+        "headers": ["session", "write"],
+        "request": { "name": "Northstar Studio", "slug": "northstar-studio" },
+        "returns": "{ org, membership: { role: \"OWNER\" } }"
+      },
+      {
+        "name": "listMyOrgs",
+        "method": "GET",
+        "path": "/orgs",
+        "auth": "session",
+        "request": null
+      },
+      {
+        "name": "getOrg",
+        "method": "GET",
+        "path": "/orgs/:orgId",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01",
+        "auth": "member",
+        "request": null
+      },
+      {
+        "name": "updateOrg",
+        "method": "PATCH",
+        "path": "/orgs/:orgId",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01",
+        "auth": "OWNER | ADMIN",
+        "headers": ["session", "write"],
+        "request": { "name": "Northstar Studio Pvt Ltd", "autoResolveEnabled": true },
+        "notes": "Enabling autoResolveEnabled records consent actor + time and an audit event."
+      },
+      {
+        "name": "listMembers",
+        "method": "GET",
+        "path": "/orgs/:orgId/members",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01/members?limit=20",
+        "auth": "member",
+        "request": null
+      },
+      {
+        "name": "updateMemberRole",
+        "method": "PATCH",
+        "path": "/orgs/:orgId/members/:userId",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01/members/1a2b3c4d-5e6f-4a70-8b91-c2d3e4f5a6b7",
+        "auth": "OWNER | ADMIN",
+        "headers": ["session", "write"],
+        "request": { "role": "PROJECT_MANAGER" },
+        "allowedValues": { "role": ["OWNER", "ADMIN", "PROJECT_MANAGER", "BILLING_MANAGER", "MEMBER"] },
+        "notes": "Cannot demote or remove the last OWNER."
+      },
+      {
+        "name": "removeMember",
+        "method": "DELETE",
+        "path": "/orgs/:orgId/members/:userId",
+        "auth": "OWNER | ADMIN",
+        "headers": ["session", "write"],
+        "request": null
+      },
+      {
+        "name": "createOrgInvitation",
+        "method": "POST",
+        "path": "/orgs/:orgId/invitations",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01/invitations",
+        "auth": "OWNER | ADMIN",
+        "headers": ["session", "write"],
+        "request": { "email": "priya@northstar.studio", "role": "ADMIN" },
+        "returns": "{ invitationId } (token is emailed; expires in 7 days)"
+      },
+      {
+        "name": "listOrgInvitations",
+        "method": "GET",
+        "path": "/orgs/:orgId/invitations",
+        "auth": "OWNER | ADMIN",
+        "request": null
+      },
+      {
+        "name": "revokeOrgInvitation",
+        "method": "DELETE",
+        "path": "/orgs/:orgId/invitations/:id",
+        "auth": "OWNER | ADMIN",
+        "headers": ["session", "write"],
+        "request": null
+      },
+      {
+        "name": "previewInvitation",
+        "method": "GET",
+        "path": "/invitations/:token",
+        "examplePath": "/invitations/inv_7Qk2mZ9xPcR4tW8yB1nL",
+        "auth": "public",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "invite preview: org/escrow name, role, amounts, expiry"
+      },
+      {
+        "name": "acceptInvitation",
+        "method": "POST",
+        "path": "/invitations/:token/accept",
+        "examplePath": "/invitations/inv_7Qk2mZ9xPcR4tW8yB1nL/accept",
+        "auth": "session",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {},
+        "returns": "{ membership } or { participant, nextAction }",
+        "notes": "Single use. ESCROW_* invites need a linked wallet."
+      },
+      {
+        "name": "createApiKey",
+        "method": "POST",
+        "path": "/orgs/:orgId/api-keys",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": { "name": "CI integration", "scopes": ["escrows:read", "milestones:read"] },
+        "returns": "{ apiKey, secret } (secret shown once)"
+      },
+      {
+        "name": "listApiKeys",
+        "method": "GET",
+        "path": "/orgs/:orgId/api-keys",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "request": null
+      },
+      {
+        "name": "deleteApiKey",
+        "method": "DELETE",
+        "path": "/orgs/:orgId/api-keys/:keyId",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": null
+      },
+      {
+        "name": "orgAuditLog",
+        "method": "GET",
+        "path": "/orgs/:orgId/audit",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01/audit?limit=50",
+        "auth": "OWNER | ADMIN",
+        "request": null
+      }
+    ],
+
+    "escrows": [
+      {
+        "name": "createEscrow",
+        "method": "POST",
+        "path": "/escrows",
+        "auth": "OWNER | ADMIN | PROJECT_MANAGER",
+        "tag": "DEMO",
+        "headers": ["session", "write", "orgScoped"],
+        "request": {
+          "title": "Helio Checkout Rebuild",
+          "scope": "Rebuild the checkout flow with a new tax engine and payment QA.",
+          "projectId": null,
+          "client": { "email": "ethan.cole@helio.shop" },
+          "freelancerMode": "NAMED",
+          "workWindowSeconds": 120,
+          "reviewWindowSeconds": 90,
+          "milestones": [
+            {
+              "title": "M1 · Checkout UI",
+              "description": "Responsive checkout pages.",
+              "amountWei": "100000000000000",
+              "acceptanceCriteria": ["Pages render at 375px and 1440px", "Lighthouse accessibility ≥ 90"]
+            },
+            {
+              "title": "M2 · Cart & tax engine",
+              "description": "Regional tax calculation.",
+              "amountWei": "200000000000000",
+              "acceptanceCriteria": ["US, EU and AU tax rules", "Unit tests cover promo stacking"]
+            },
+            {
+              "title": "M3 · Payment flow QA",
+              "description": "End-to-end payment tests.",
+              "amountWei": "300000000000000",
+              "acceptanceCriteria": ["Zero P0/P1 regressions", "E2E report attached"]
+            }
+          ]
+        },
+        "allowedValues": { "client": ["{ \"self\": true }", "{ \"email\": \"…\" }"], "freelancerMode": ["NAMED", "OPEN_INVITE"] },
+        "returns": "escrow in DRAFT with server-computed totalWei",
+        "notes": "1–20 milestones; each amountWei fits uint128 and is > 0; the client never sends the total."
+      },
+      {
+        "name": "listEscrows",
+        "method": "GET",
+        "path": "/escrows",
+        "examplePath": "/escrows?scope=mine&status=ACTIVE&limit=20",
+        "auth": "member or participant",
+        "tag": "DEMO",
+        "request": null
+      },
+      {
+        "name": "getEscrow",
+        "method": "GET",
+        "path": "/escrows/:id",
+        "examplePath": "/escrows/e1a2b3c4-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+        "auth": "member or participant",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "escrow + milestones + participants + chain { deployment, chainEscrowId, explorerUrl, status, current } + open intents"
+      },
+      {
+        "name": "updateDraftEscrow",
+        "method": "PATCH",
+        "path": "/escrows/:id",
+        "auth": "OWNER | ADMIN | PROJECT_MANAGER",
+        "headers": ["session", "write"],
+        "request": { "title": "Helio Checkout Rebuild v2", "reviewWindowSeconds": 120 },
+        "notes": "DRAFT only. Body is a partial createEscrow body."
+      },
+      {
+        "name": "createEscrowInvitation",
+        "method": "POST",
+        "path": "/escrows/:id/invitations",
+        "auth": "OWNER | ADMIN | PROJECT_MANAGER | CLIENT",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "role": "FREELANCER", "email": "marco@bellini.dev" },
+        "returns": "{ invitationId, shareUrl: \"https://…/invite/<token>\" } — the link shared on WhatsApp/LinkedIn"
+      },
+      {
+        "name": "acceptTerms",
+        "method": "POST",
+        "path": "/escrows/:id/terms/accept",
+        "auth": "CLIENT",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "termsHash": "0x3b7f1c9e5d2a8b4c6e0f1a3b5c7d9e1f2a4b6c8d0e2f4a6b8c0d2e4f6a8b0c2d", "version": 1 },
+        "returns": "escrow AWAITING_FUNDING"
+      },
+      {
+        "name": "discardDraft",
+        "method": "POST",
+        "path": "/escrows/:id/discard",
+        "auth": "OWNER | ADMIN | PROJECT_MANAGER",
+        "headers": ["session", "write"],
+        "request": {}
+      },
+      {
+        "name": "prepareFundEscrow",
+        "method": "POST",
+        "path": "/escrows/:id/fund/prepare",
+        "auth": "CLIENT",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx for createEscrow(freelancer, amounts, workWindow, reviewWindow) with value = total",
+        "chain": "user wallet → createEscrow"
+      },
+      {
+        "name": "prepareAcceptEscrow",
+        "method": "POST",
+        "path": "/escrows/:id/accept/prepare",
+        "auth": "FREELANCER (or open-invite holder)",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → accept(id)"
+      },
+      {
+        "name": "prepareCancelEscrow",
+        "method": "POST",
+        "path": "/escrows/:id/cancel/prepare",
+        "auth": "CLIENT",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → cancel(id); only while on-chain status is Open"
+      },
+      {
+        "name": "prepareClaimRefund",
+        "method": "POST",
+        "path": "/escrows/:id/claim-refund/prepare",
+        "auth": "CLIENT",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → claimRefund(id). Manual fallback; the relayer normally sends it after deadline + grace."
+      },
+      {
+        "name": "escrowEvents",
+        "method": "GET",
+        "path": "/escrows/:id/events",
+        "auth": "member or participant",
+        "request": null,
+        "returns": "timeline with Etherscan links"
+      },
+      {
+        "name": "escrowChainState",
+        "method": "GET",
+        "path": "/escrows/:id/chain",
+        "auth": "member or participant",
+        "request": null,
+        "returns": "live escrows(id), getMilestones(id), disputes(id, current), paused() — cached 5 s"
+      },
+      {
+        "name": "escrowPayments",
+        "method": "GET",
+        "path": "/escrows/:id/payments",
+        "auth": "member or participant",
+        "request": null,
+        "returns": "payment rows with rail and isTestnet"
+      }
+    ],
+
+    "milestones": [
+      {
+        "name": "getMilestone",
+        "method": "GET",
+        "path": "/milestones/:id",
+        "examplePath": "/milestones/7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+        "auth": "member or participant",
+        "tag": "DEMO",
+        "request": null
+      },
+      {
+        "name": "updateDraftMilestone",
+        "method": "PATCH",
+        "path": "/milestones/:id",
+        "auth": "OWNER | ADMIN | PROJECT_MANAGER",
+        "headers": ["session", "write"],
+        "request": {
+          "title": "M2 · Cart & tax engine",
+          "description": "Regional tax calculation for US, EU and AU.",
+          "acceptanceCriteria": ["US, EU and AU tax rules", "Unit tests cover promo stacking", "No P0/P1 regressions"]
+        },
+        "notes": "Escrow must be DRAFT."
+      },
+      {
+        "name": "createSubmission",
+        "method": "POST",
+        "path": "/milestones/:id/submissions",
+        "auth": "FREELANCER",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {
+          "notes": "Tax engine done; see diff and e2e report.",
+          "evidenceVersionIds": ["ab12cd34-ef56-4a78-9b0c-1d2e3f4a5b6c", "cd34ef56-ab12-4c78-9d0e-2f3a4b5c6d7e"]
+        },
+        "returns": "{ submission: { id, manifestCid, merkleRoot } }",
+        "notes": "Every evidence version must be VERIFIED (scanned + hashed). Max 20 files."
+      },
+      {
+        "name": "prepareSubmitProof",
+        "method": "POST",
+        "path": "/milestones/:id/submit/prepare",
+        "auth": "FREELANCER",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "submissionId": "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → submitProof(id, manifestCid)"
+      },
+      {
+        "name": "prepareApprove",
+        "method": "POST",
+        "path": "/milestones/:id/approve/prepare",
+        "auth": "CLIENT",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → approve(id)"
+      },
+      {
+        "name": "prepareRequestRevision",
+        "method": "POST",
+        "path": "/milestones/:id/request-revision/prepare",
+        "auth": "CLIENT",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {
+          "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182",
+          "reasonCode": "CRITERIA_UNMET",
+          "reason": "AU tax rounding is wrong for GST-inclusive prices.",
+          "unmetCriteria": ["US, EU and AU tax rules"]
+        },
+        "returns": "PreparedTx",
+        "chain": "user wallet → reject(id, \"mlk1:rej:CRITERIA_UNMET:<sha256>\") — first rejection only (rejections == 0)"
+      },
+      {
+        "name": "prepareDispute",
+        "method": "POST",
+        "path": "/milestones/:id/dispute/prepare",
+        "auth": "CLIENT",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {
+          "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182",
+          "reasonCode": "CRITERIA_UNMET",
+          "reason": "Revision still fails AU tax rules.",
+          "unmetCriteria": ["US, EU and AU tax rules"]
+        },
+        "returns": "PreparedTx",
+        "chain": "user wallet → reject(id, …) — second rejection (rejections == 1), opens Tier 1",
+        "errors": ["409 FEATURE_DISABLED on a DR-1 deployment (0xb68B… until _validateAllocation is fixed and redeployed)"]
+      },
+      {
+        "name": "raiseObjection",
+        "method": "POST",
+        "path": "/milestones/:id/objection",
+        "auth": "CLIENT",
+        "headers": ["session", "write"],
+        "request": { "reason": "Still testing on staging; please hold auto-release." },
+        "returns": "{ objection }",
+        "notes": "Off-chain. Blocks auto-release; must be before the review deadline."
+      },
+      {
+        "name": "freelancerDisputeRequest",
+        "method": "POST",
+        "path": "/milestones/:id/dispute-requests",
+        "auth": "FREELANCER",
+        "headers": ["session", "write"],
+        "request": { "reason": "Client added new requirements after submission." },
+        "returns": "{ dispute } (off-chain only; cannot freeze funds — contract has no freelancer dispute)"
+      },
+      {
+        "name": "listSubmissions",
+        "method": "GET",
+        "path": "/milestones/:id/submissions",
+        "auth": "member or participant",
+        "request": null
+      }
+    ],
+
+    "disputes": [
+      {
+        "name": "listDisputes",
+        "method": "GET",
+        "path": "/disputes",
+        "examplePath": "/disputes?limit=20",
+        "auth": "participant | member | assigned arbiter",
+        "tag": "DEMO",
+        "request": null
+      },
+      {
+        "name": "getDispute",
+        "method": "GET",
+        "path": "/disputes/:id",
+        "examplePath": "/disputes/d1e2f3a4-b5c6-4d7e-8f90-a1b2c3d4e5f6",
+        "auth": "participant | member | assigned arbiter",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "tier, negotiationEndsAt, standing offer, offer history, snapshot root, assignment status, AI summary"
+      },
+      {
+        "name": "disputeTimeline",
+        "method": "GET",
+        "path": "/disputes/:id/timeline",
+        "auth": "participant | member | assigned arbiter",
+        "request": null
+      },
+      {
+        "name": "prepareProposeOffer",
+        "method": "POST",
+        "path": "/disputes/:id/offers/prepare",
+        "auth": "CLIENT | FREELANCER",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182", "freelancerAmountWei": "120000000000000" },
+        "returns": "PreparedTx with intentId (offer row is created by the indexer from OfferProposed)",
+        "chain": "user wallet → proposeOffer(id, freelancerAmount); tier Negotiation and before negotiationEnd"
+      },
+      {
+        "name": "prepareAcceptOffer",
+        "method": "POST",
+        "path": "/disputes/:id/offers/:offerId/accept/prepare",
+        "auth": "the other party",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → acceptOffer(id)",
+        "errors": ["409 OFFER_SUPERSEDED if this is no longer the standing on-chain offer"]
+      },
+      {
+        "name": "rejectOffer",
+        "method": "POST",
+        "path": "/disputes/:id/offers/:offerId/reject",
+        "auth": "the other party",
+        "headers": ["session", "write"],
+        "request": { "note": "60/40 is too low given 3 of 4 criteria are met." },
+        "notes": "Off-chain marker only."
+      },
+      {
+        "name": "addDisputeEvidence",
+        "method": "POST",
+        "path": "/disputes/:id/evidence",
+        "auth": "party",
+        "headers": ["session", "write"],
+        "request": { "evidenceVersionIds": ["ef56ab12-cd34-4e78-9f0a-3b4c5d6e7f80"] },
+        "notes": "Only before the evidence snapshot freezes."
+      },
+      {
+        "name": "aiReviewSummary",
+        "method": "GET",
+        "path": "/disputes/:id/ai-review/summary",
+        "auth": "party",
+        "request": null,
+        "returns": "redacted summary (no prompt, no raw model output)"
+      },
+      {
+        "name": "createAppeal",
+        "method": "POST",
+        "path": "/disputes/:id/appeals",
+        "auth": "party",
+        "tag": "CUT",
+        "headers": ["session", "write"],
+        "request": { "basis": "MATERIAL_NEW_EVIDENCE", "statement": "Deployment logs were not in the snapshot." }
+      },
+      {
+        "name": "exportDispute",
+        "method": "GET",
+        "path": "/disputes/:id/export",
+        "auth": "party",
+        "tag": "CUT",
+        "request": null
+      }
+    ],
+
+    "evidence": [
+      {
+        "name": "createEvidenceUpload",
+        "method": "POST",
+        "path": "/evidence/uploads",
+        "auth": "participant",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {
+          "target": { "milestoneId": "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f" },
+          "evidenceId": null,
+          "filename": "tax-engine-v3.diff",
+          "mime": "text/x-diff",
+          "size": 48213,
+          "sha256": "5f2b9c1e7a3d4b6c8e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
+        },
+        "allowedValues": { "target": ["{ \"milestoneId\": \"…\" }", "{ \"disputeId\": \"…\" }"] },
+        "returns": "{ evidenceId, versionId, url, fields, expiresAt } — S3 presigned POST; file bytes never pass through the API"
+      },
+      {
+        "name": "confirmEvidenceUpload",
+        "method": "POST",
+        "path": "/evidence/:versionId/confirm",
+        "examplePath": "/evidence/ab12cd34-ef56-4a78-9b0c-1d2e3f4a5b6c/confirm",
+        "auth": "uploader",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {},
+        "returns": "{ status: \"UPLOADED\" } then the worker scans and hashes it → VERIFIED"
+      },
+      {
+        "name": "getEvidence",
+        "method": "GET",
+        "path": "/evidence/:versionId",
+        "auth": "participant | accepted arbiter | signer (metadata)",
+        "request": null,
+        "returns": "{ sha256, status, version, uploadedBy }"
+      },
+      {
+        "name": "getEvidenceDownloadUrl",
+        "method": "GET",
+        "path": "/evidence/:versionId/download-url",
+        "auth": "participant | accepted arbiter | SUPER_ADMIN break-glass",
+        "request": null,
+        "breakGlassQuery": "?reason=Fraud%20investigation%20T-412",
+        "returns": "302 to a 5-minute presigned GET; writes evidence_access_log"
+      }
+    ],
+
+    "chainIntents": [
+      {
+        "name": "submitIntentTx",
+        "method": "POST",
+        "path": "/chain/intents/:intentId/submit",
+        "examplePath": "/chain/intents/5f0c9a1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b/submit",
+        "auth": "session (intent owner)",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "txHash": "0x7c3e0a6b4f2d9e8c1a5b7d3f9e2c4a6b8d0f1e3c5a7b9d1f3e5c7a9b1d3f5e7a" },
+        "errors": ["422 TX_MISMATCH if from/to/input/value/chainId differ from the PreparedTx"]
+      },
+      {
+        "name": "abandonIntent",
+        "method": "POST",
+        "path": "/chain/intents/:intentId/abandon",
+        "auth": "session (intent owner)",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {},
+        "notes": "Call when the user rejects the wallet prompt. PREPARED → ABANDONED."
+      },
+      {
+        "name": "getIntent",
+        "method": "GET",
+        "path": "/chain/intents/:intentId",
+        "auth": "session (intent owner)",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "{ status, txHash, confirmations, requiredConfirmations, failureCode, explorerUrl } — poll every 3 s"
+      }
+    ],
+
+    "arbiterConsole": [
+      {
+        "name": "listArbiterCases",
+        "method": "GET",
+        "path": "/arbiter/cases",
+        "examplePath": "/arbiter/cases?status=OFFERED",
+        "auth": "platform ARBITER",
+        "tag": "DEMO",
+        "request": null,
+        "allowedValues": { "status": ["OFFERED", "ACCEPTED", "DECIDED"] }
+      },
+      {
+        "name": "getArbiterCase",
+        "method": "GET",
+        "path": "/arbiter/cases/:assignmentId",
+        "auth": "platform ARBITER (own assignment)",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "OFFERED: party names only (for the conflict check). ACCEPTED: criteria, frozen snapshot, full AI review, offers, chain state."
+      },
+      {
+        "name": "acceptArbiterCase",
+        "method": "POST",
+        "path": "/arbiter/cases/:assignmentId/accept",
+        "examplePath": "/arbiter/cases/a55e1234-5678-4abc-9def-0123456789ab/accept",
+        "auth": "platform ARBITER",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "conflict": { "hasConflict": false, "statement": "No prior relationship with Helio Commerce or Marco Bellini." } },
+        "returns": "{ assignment: ACCEPTED, rulingDueAt }"
+      },
+      {
+        "name": "declareArbiterConflict",
+        "method": "POST",
+        "path": "/arbiter/cases/:assignmentId/conflict",
+        "auth": "platform ARBITER",
+        "headers": ["session", "write"],
+        "request": { "details": "I consulted for Helio Commerce in 2025." },
+        "notes": "Triggers reassignment."
+      },
+      {
+        "name": "declineArbiterCase",
+        "method": "POST",
+        "path": "/arbiter/cases/:assignmentId/decline",
+        "auth": "platform ARBITER",
+        "headers": ["session", "write"],
+        "request": { "reason": "Unavailable this week." }
+      },
+      {
+        "name": "getArbiterEvidence",
+        "method": "GET",
+        "path": "/arbiter/cases/:assignmentId/evidence",
+        "auth": "platform ARBITER (ACCEPTED)",
+        "request": null,
+        "returns": "snapshot items + download URLs (access is logged)"
+      },
+      {
+        "name": "addLateEvidence",
+        "method": "POST",
+        "path": "/arbiter/cases/:assignmentId/late-evidence",
+        "auth": "platform ARBITER (ACCEPTED)",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": { "evidenceVersionId": "ef56ab12-cd34-4e78-9f0a-3b4c5d6e7f80", "reason": "Freelancer's deploy log is material to criterion 3." },
+        "returns": "new snapshot version"
+      },
+      {
+        "name": "draftArbiterDecision",
+        "method": "POST",
+        "path": "/arbiter/cases/:assignmentId/decision/draft",
+        "auth": "platform ARBITER (ACCEPTED)",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {
+          "freelancerAmountWei": "150000000000000",
+          "reasonCodes": ["PARTIAL_DELIVERY", "CRITERIA_PARTIALLY_MET"],
+          "reasoning": "3 of 4 criteria are met. AU rounding is wrong but the other regions are correct. Award 75% to the freelancer."
+        },
+        "returns": "{ decisionId, typedData (EIP-712 Ruling), rulingHash }",
+        "notes": "clientAmountWei is computed server-side as frozen balance − freelancerAmountWei."
+      },
+      {
+        "name": "signArbiterDecision",
+        "method": "POST",
+        "path": "/arbiter/cases/:assignmentId/decision/sign",
+        "auth": "platform ARBITER (ACCEPTED), step-up",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "decisionId": "dec01234-5678-4abc-9def-0123456789ab", "signature": "0x4e8d…(65-byte hex)…1c" },
+        "returns": "{ decision: SIGNED, settlementInstructionId }",
+        "typedDataSigned": {
+          "domain": { "name": "MilestoneLock", "version": "1", "chainId": 11155111, "verifyingContract": "0xb68B276D9bCCa40BFb7045Ba520dB2651CC9AD59" },
+          "primaryType": "Ruling",
+          "message": {
+            "escrowId": "12",
+            "milestoneId": "1",
+            "freelancerAmount": "150000000000000",
+            "clientAmount": "50000000000000",
+            "rulingHash": "0x8a1f…",
+            "nonce": "1001",
+            "deadline": "1764072000",
+            "resolutionType": 1
+          }
+        }
+      },
+      {
+        "name": "listArbiterDecisions",
+        "method": "GET",
+        "path": "/arbiter/decisions",
+        "auth": "platform ARBITER",
+        "request": null
+      }
+    ],
+
+    "settlementSignerConsole": [
+      {
+        "name": "listPendingSettlements",
+        "method": "GET",
+        "path": "/signer/settlements",
+        "examplePath": "/signer/settlements?status=PENDING_AUTHORIZATION",
+        "auth": "platform SETTLEMENT_SIGNER",
+        "tag": "DEMO",
+        "request": null
+      },
+      {
+        "name": "getSettlementForSigner",
+        "method": "GET",
+        "path": "/signer/settlements/:instructionId",
+        "auth": "platform SETTLEMENT_SIGNER",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "dispute, arbiter identity + wallet, rulingHash, snapshot root vs on-chain evidenceRoot, frozen amount, allocation, deadline, previous attempts, server checklist"
+      },
+      {
+        "name": "getAuthorizationTypedData",
+        "method": "GET",
+        "path": "/signer/settlements/:instructionId/typed-data",
+        "auth": "platform SETTLEMENT_SIGNER",
+        "tag": "DEMO",
+        "request": null,
+        "returns": {
+          "domain": { "name": "MilestoneLock", "version": "1", "chainId": 11155111, "verifyingContract": "0xb68B276D9bCCa40BFb7045Ba520dB2651CC9AD59" },
+          "types": { "SettlementAuthorization": [{ "name": "rulingDigest", "type": "bytes32" }] },
+          "primaryType": "SettlementAuthorization",
+          "message": { "rulingDigest": "0x2c9e…" }
+        }
+      },
+      {
+        "name": "authorizeSettlement",
+        "method": "POST",
+        "path": "/signer/settlements/:instructionId/authorize",
+        "examplePath": "/signer/settlements/51a7e000-1111-4222-8333-444455556666/authorize",
+        "auth": "platform SETTLEMENT_SIGNER, step-up",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "signature": "0x7b2a…(65-byte hex)…1b" },
+        "returns": "{ authorization, instruction: AUTHORIZED } — relayer then submits resolveDispute",
+        "errors": ["403 SAME_SIGNER if the signer wallet is the arbiter wallet", "409 ALREADY_AUTHORIZED"]
+      },
+      {
+        "name": "rejectSettlement",
+        "method": "POST",
+        "path": "/signer/settlements/:instructionId/reject",
+        "auth": "platform SETTLEMENT_SIGNER",
+        "headers": ["session", "write"],
+        "request": { "reasonCode": "ARITHMETIC", "note": "Award does not equal the frozen milestone balance." },
+        "allowedValues": { "reasonCode": ["SIGNATURE", "ARITHMETIC", "EXPIRED", "PROCEDURAL", "EVIDENCE_MISMATCH"] },
+        "notes": "The signer cannot change amounts — only reject for technical/procedural reasons."
+      },
+      {
+        "name": "getSettlement",
+        "method": "GET",
+        "path": "/settlements/:id",
+        "auth": "participant | member",
+        "request": null
+      },
+      {
+        "name": "getExecutionBundle",
+        "method": "GET",
+        "path": "/settlements/:id/execution-bundle",
+        "auth": "participant | member",
+        "request": null,
+        "returns": "{ ruling, arbiterSig, signerSig, contract, chainId } — lets anyone submit resolveDispute if the backend is down (AUTHORIZED only)"
+      }
+    ],
+
+    "payoutsAndNotifications": [
+      {
+        "name": "myPayouts",
+        "method": "GET",
+        "path": "/payouts/me",
+        "auth": "session",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "per wallet and deployment: live credits(addr), credited payments, withdrawals"
+      },
+      {
+        "name": "prepareWithdraw",
+        "method": "POST",
+        "path": "/withdrawals/prepare",
+        "auth": "session",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": { "walletId": "2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182", "deploymentId": "dep00000-0000-4000-8000-0000000000b6" },
+        "returns": "PreparedTx",
+        "chain": "user wallet → withdraw(); works even while the contract is paused"
+      },
+      {
+        "name": "listPayments",
+        "method": "GET",
+        "path": "/payments",
+        "examplePath": "/payments?escrowId=e1a2b3c4-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+        "auth": "member | participant",
+        "request": null
+      },
+      {
+        "name": "listNotifications",
+        "method": "GET",
+        "path": "/notifications",
+        "auth": "session",
+        "tag": "DEMO",
+        "request": null,
+        "notes": "Frontend polls every 10 s and shows toasts."
+      },
+      {
+        "name": "markNotificationRead",
+        "method": "POST",
+        "path": "/notifications/:id/read",
+        "auth": "session",
+        "tag": "DEMO",
+        "headers": ["session", "write"],
+        "request": {}
+      }
+    ],
+
+    "webhooks": [
+      {
+        "name": "createWebhookEndpoint",
+        "method": "POST",
+        "path": "/orgs/:orgId/webhook-endpoints",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": {
+          "url": "https://hooks.northstar.studio/milestonelock",
+          "events": ["escrow.funded", "milestone.submitted", "milestone.approved", "dispute.opened", "settlement.executed"]
+        },
+        "returns": "{ endpoint, secret } (secret shown once; HMAC-SHA256 signed deliveries)"
+      },
+      {
+        "name": "listWebhookEndpoints",
+        "method": "GET",
+        "path": "/orgs/:orgId/webhook-endpoints",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "request": null
+      },
+      {
+        "name": "updateWebhookEndpoint",
+        "method": "PATCH",
+        "path": "/orgs/:orgId/webhook-endpoints/:id",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": { "events": ["milestone.approved", "settlement.executed"] }
+      },
+      {
+        "name": "deleteWebhookEndpoint",
+        "method": "DELETE",
+        "path": "/orgs/:orgId/webhook-endpoints/:id",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": null
+      },
+      {
+        "name": "testWebhookEndpoint",
+        "method": "POST",
+        "path": "/orgs/:orgId/webhook-endpoints/:id/test",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": {},
+        "returns": "{ deliveryId }"
+      },
+      {
+        "name": "listWebhookDeliveries",
+        "method": "GET",
+        "path": "/orgs/:orgId/webhook-deliveries",
+        "examplePath": "/orgs/8b7e1c2a-1f4d-4c3a-9e2b-5d6f7a8b9c01/webhook-deliveries?status=FAILED&limit=20",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "request": null
+      },
+      {
+        "name": "redeliverWebhook",
+        "method": "POST",
+        "path": "/orgs/:orgId/webhook-deliveries/:id/redeliver",
+        "auth": "OWNER | ADMIN",
+        "tag": "LITE",
+        "headers": ["session", "write"],
+        "request": {},
+        "returns": "{ deliveryId }"
+      },
+      {
+        "name": "rotateWebhookSecret",
+        "method": "POST",
+        "path": "/orgs/:orgId/webhook-endpoints/:id/rotate-secret",
+        "auth": "OWNER | ADMIN",
+        "tag": "CUT",
+        "headers": ["session", "write"],
+        "request": {}
+      },
+      {
+        "name": "providerWebhook",
+        "method": "POST",
+        "path": "/provider-webhooks/:provider",
+        "auth": "HMAC signature from the payment provider",
+        "tag": "CUT",
+        "request": { "event": "payment.settled", "id": "evt_123", "data": {} },
+        "notes": "Returns 404 until a licensed provider exists."
+      }
+    ],
+
+    "internalAndAdmin": [
+      {
+        "name": "health",
+        "method": "GET",
+        "path": "/health",
+        "auth": "public",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "{ ok } — DB + Redis liveness"
+      },
+      {
+        "name": "retriggerAiReview",
+        "method": "POST",
+        "path": "/internal/disputes/:id/ai-review",
+        "auth": "SUPER_ADMIN, step-up (never API keys)",
+        "headers": ["session", "write"],
+        "request": { "reason": "RETRY" },
+        "returns": "{ aiReviewId } — a re-run never sends a transaction by itself"
+      },
+      {
+        "name": "getAiReviewInternal",
+        "method": "GET",
+        "path": "/internal/disputes/:id/ai-review",
+        "auth": "SUPER_ADMIN",
+        "request": null,
+        "returns": "full AI review: verdict, confidence, findings, missing_evidence, contradictions, evidence_refs, model_version, prompt_version, auto_resolution_eligible"
+      },
+      {
+        "name": "adminHealth",
+        "method": "GET",
+        "path": "/admin/health",
+        "auth": "SUPER_ADMIN",
+        "tag": "DEMO",
+        "request": null,
+        "returns": "indexer cursor + lag, relayer balances + nonces, queue depths, paused(), role checks"
+      },
+      {
+        "name": "getChainCursor",
+        "method": "GET",
+        "path": "/admin/chain/cursor",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      },
+      {
+        "name": "reindexChain",
+        "method": "POST",
+        "path": "/admin/chain/reindex",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": { "deploymentId": "dep00000-0000-4000-8000-0000000000b6", "fromBlock": "7123456", "reason": "RPC outage 10:02–10:09 UTC" }
+      },
+      {
+        "name": "listChainTransactions",
+        "method": "GET",
+        "path": "/admin/chain/transactions",
+        "examplePath": "/admin/chain/transactions?status=FAILED",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      },
+      {
+        "name": "retryChainTransaction",
+        "method": "POST",
+        "path": "/admin/chain/transactions/:id/retry",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": {},
+        "notes": "FAILED transactions only."
+      },
+      {
+        "name": "chainRoles",
+        "method": "GET",
+        "path": "/admin/chain/roles",
+        "auth": "SUPER_ADMIN",
+        "request": null,
+        "notes": "Read only. Grant/revoke/pause are Safe multisig transactions, not API calls."
+      },
+      {
+        "name": "listOutbox",
+        "method": "GET",
+        "path": "/admin/outbox",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      },
+      {
+        "name": "retryOutboxEvent",
+        "method": "POST",
+        "path": "/admin/outbox/:id/retry",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": {}
+      },
+      {
+        "name": "listFailedJobs",
+        "method": "GET",
+        "path": "/admin/jobs/failed",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      },
+      {
+        "name": "retryJob",
+        "method": "POST",
+        "path": "/admin/jobs/:queue/:jobId/retry",
+        "examplePath": "/admin/jobs/deadlines/escrow.deadline.12.1.1764068400/retry",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": {}
+      },
+      {
+        "name": "reassignArbiter",
+        "method": "POST",
+        "path": "/admin/arbiter-assignments/:id/reassign",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": { "reason": "Arbiter missed the 6 h acceptance SLA." },
+        "notes": "Cannot set or edit a decision."
+      },
+      {
+        "name": "proposePlatformRole",
+        "method": "POST",
+        "path": "/admin/platform-roles",
+        "auth": "SUPER_ADMIN, step-up",
+        "headers": ["session", "write"],
+        "request": {
+          "userId": "1a2b3c4d-5e6f-4a70-8b91-c2d3e4f5a6b7",
+          "role": "ARBITER",
+          "walletAddress": "0xA4b1000000000000000000000000000000000002"
+        },
+        "allowedValues": { "role": ["ARBITER", "SETTLEMENT_SIGNER", "SUPER_ADMIN"] },
+        "returns": "grant in PROPOSED"
+      },
+      {
+        "name": "approvePlatformRole",
+        "method": "POST",
+        "path": "/admin/platform-roles/:id/approve",
+        "auth": "SUPER_ADMIN (≠ proposer), step-up",
+        "headers": ["session", "write"],
+        "request": {},
+        "returns": "grant ACTIVE"
+      },
+      {
+        "name": "rejectPlatformRole",
+        "method": "POST",
+        "path": "/admin/platform-roles/:id/reject",
+        "auth": "SUPER_ADMIN (≠ proposer), step-up",
+        "headers": ["session", "write"],
+        "request": {}
+      },
+      {
+        "name": "revokePlatformRole",
+        "method": "POST",
+        "path": "/admin/platform-roles/:id/revoke",
+        "auth": "SUPER_ADMIN, step-up",
+        "headers": ["session", "write"],
+        "request": {}
+      },
+      {
+        "name": "createArbiterProfile",
+        "method": "POST",
+        "path": "/admin/arbiters",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": { "grantId": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d", "displayName": "A. Mehta (Arbiter)" },
+        "notes": "Needs an ACTIVE grant whose wallet is SIWE-linked and holds ARBITER_ROLE on-chain."
+      },
+      {
+        "name": "createSettlementSignerProfile",
+        "method": "POST",
+        "path": "/admin/settlement-signers",
+        "auth": "SUPER_ADMIN",
+        "headers": ["session", "write"],
+        "request": { "grantId": "7b8c9d0e-1f2a-4b3c-9d4e-5f6a7b8c9d0e", "displayName": "R. Iyer (Signer)", "tier": "PRIMARY" },
+        "allowedValues": { "tier": ["PRIMARY", "BACKUP"] }
+      },
+      {
+        "name": "adminAuditLogs",
+        "method": "GET",
+        "path": "/admin/audit-logs",
+        "examplePath": "/admin/audit-logs?entity=escrow&limit=50",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      },
+      {
+        "name": "adminListOrgs",
+        "method": "GET",
+        "path": "/admin/orgs",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      },
+      {
+        "name": "adminListUsers",
+        "method": "GET",
+        "path": "/admin/users",
+        "auth": "SUPER_ADMIN",
+        "request": null
+      }
+    ],
+
+    "authJs": [
+      {
+        "name": "authJsRoutes",
+        "method": "GET | POST",
+        "path": "/api/auth/*",
+        "auth": "public",
+        "tag": "DEMO",
+        "request": { "email": "ethan.cole@helio.shop" },
+        "notes": "Owned by Auth.js (outside /api/v1): magic-link sign-in, callback, signout, session, csrf. No Idempotency-Key."
+      }
+    ]
+  }
+}
