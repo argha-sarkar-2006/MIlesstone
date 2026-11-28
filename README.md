@@ -7,7 +7,13 @@ Built at **DEV</>NEXUS** by **Team Dark Matter** · Blockchain & Cybersecurity t
 
 > ⚠️ **Hackathon MVP. Testnet money only (Ethereum Sepolia).** Not audited and not for mainnet. Production fiat would be held by a licensed payment partner, never by MilestoneLock.
 
-**Live contract (Sepolia):** [`0xb68B276D9bCCa40BFb7045Ba520dB2651CC9AD59`](https://sepolia.etherscan.io/address/0xb68B276D9bCCa40BFb7045Ba520dB2651CC9AD59)
+**Live on Sepolia: 3 contracts, one per workflow**
+
+| Contract | Address |
+|---|---|
+| `MilestoneEscrow` (vault) | [`0x2fE4a99CD8644184F002A13c5983d6c85D323f40`](https://sepolia.etherscan.io/address/0x2fE4a99CD8644184F002A13c5983d6c85D323f40) |
+| `DisputeResolver` | [`0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9`](https://sepolia.etherscan.io/address/0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9) |
+| `EvidenceRegistry` | [`0x4EE921e1005C309Df681E667CFc03F302629dbFb`](https://sepolia.etherscan.io/address/0x4EE921e1005C309Df681E667CFc03F302629dbFb) |
 
 ---
 
@@ -19,7 +25,8 @@ Built at **DEV</>NEXUS** by **Team Dark Matter** · Blockchain & Cybersecurity t
 - [Three-tier dispute resolution](#three-tier-dispute-resolution)
 - [Who does what](#who-does-what)
 - [Architecture](#architecture)
-- [Smart contract](#smart-contract-milestoneescrowsol)
+- [Smart contracts](#smart-contracts-3-contracts-one-per-workflow)
+- [Deployment (Sepolia)](#deployment-sepolia)
 - [Project structure](#project-structure)
 - [Getting started](#getting-started)
 - [Roadmap](#roadmap)
@@ -204,12 +211,15 @@ flowchart TB
     WK --> PAY[Payment adapter]
     PAY --> PROVIDER[Licensed payment partner]
     CHAIN --> RPC[Ethereum Sepolia RPC]
-    RPC --> CONTRACT[MilestoneEscrow contract]
+    RPC --> CONTRACT[MilestoneEscrow vault]
+    CONTRACT <--> RESOLVER[DisputeResolver]
+    RPC --> RESOLVER
+    RPC --> REGISTRY[EvidenceRegistry]
 ```
 
 | Layer | Choice |
 |---|---|
-| Smart contract | Solidity ^0.8.24, Hardhat 2, OpenZeppelin 5 (`AccessControl`, `Pausable`, `ReentrancyGuard`, `EIP712`) |
+| Smart contracts | 3 contracts (vault, dispute resolver, evidence registry). Solidity ^0.8.24, Hardhat 2, OpenZeppelin 5 (`AccessControl`, `Pausable`, `ReentrancyGuard`, `EIP712`) |
 | Network | Hardhat local node for development, **Ethereum Sepolia** for the demo |
 | Frontend | Next.js (App Router), TypeScript, Tailwind CSS, wagmi + viem + RainbowKit |
 | Backend | Modular monolith: Next.js API plus a separate worker process |
@@ -221,24 +231,61 @@ flowchart TB
 
 ---
 
-## Smart contract: `MilestoneEscrow.sol`
+## Smart contracts: 3 contracts, one per workflow
 
-One contract holds every escrow. Money leaves **only** through `withdraw()` (pull payments).
+The system is split by workflow, so each contract has one job and its own roles.
 
-| Function | Who | Purpose |
-|---|---|---|
-| `createEscrow(freelancer, amounts[], workWindow, reviewWindow)` | client | Lock funds. `freelancer = address(0)` is an open invite |
-| `accept(id)` / `cancel(id)` | freelancer / client | Join and start milestone 0, or cancel before acceptance |
-| `submitProof(id, cid)` | freelancer | Submit the evidence reference before the deadline |
-| `approve(id)` / `reject(id, reason)` | client | Release, or request a revision (the 2nd rejection opens a dispute) |
-| `claimRefund(id)` | anyone | Freelancer ghosted: refund all unreleased milestones |
-| `autoRelease(id, aiPassed)` | `AUTOMATION_ROLE` | Client ghosted: pay on pass, escalate to Tier 3 on fail |
-| `proposeOffer` / `acceptOffer` | client, freelancer | Tier 1 negotiation |
-| `recordAIReview(id, reportHash, eligible)` | `AUTOMATION_ROLE` | Tier 2 advisory record |
-| `resolveDispute(ruling, arbiterSig, signerSig)` | anyone (relayer) | Tier 3: dual-signed EIP-712 settlement |
-| `anchorEvidence(id, milestoneId, root)` | `EVIDENCE_ANCHOR_ROLE` | Commit an evidence hash or Merkle root |
-| `withdraw()` | any credited account | Pull payout. Works even while paused |
-| `pause()` / `unpause()` | `PAUSER_ROLE` | Emergency stop |
+| Contract | Workflow | Holds ETH | Roles |
+|---|---|---|---|
+| **`MilestoneEscrow`** (vault) | Funding, milestone lifecycle, ghosting timers, payouts | **Yes, the only one** | `PAUSER_ROLE`, `AUTOMATION_ROLE` |
+| **`DisputeResolver`** | Tier 1 negotiation, Tier 2 AI record, Tier 3 arbitration | No | `PAUSER_ROLE`, `ARBITER_ROLE`, `SETTLEMENT_SIGNER_ROLE`, `AUTOMATION_ROLE` |
+| **`EvidenceRegistry`** | Anchoring evidence hashes / Merkle roots | No | `PAUSER_ROLE`, `EVIDENCE_ANCHOR_ROLE` |
+
+Shared types live in `contracts/interfaces/IMilestoneEscrow.sol`.
+
+### How they work together
+
+```mermaid
+sequenceDiagram
+    participant C as Client / Freelancer
+    participant V as MilestoneEscrow (vault)
+    participant D as DisputeResolver
+    participant R as EvidenceRegistry
+    C->>V: createEscrow / accept / submitProof
+    Note over R: backend relayer
+    R->>V: milestoneCount(id) (read-only check)
+    C->>V: reject #2  (or keeper: autoRelease(false))
+    V->>V: milestone → Disputed (funds frozen)
+    V->>D: openDispute(id, i, direct)
+    C->>D: proposeOffer / acceptOffer  (or arbiter + signer: resolveDispute)
+    D->>D: dispute → Settled (effects first)
+    D->>V: settleDispute(id, i, freelancerAmt, clientAmt)
+    V->>V: re-check sum == frozen, credit both sides
+    C->>V: withdraw()
+```
+
+- **Only the vault moves money.** `withdraw()` is the only function that sends ETH.
+- **The resolver can't drain anything.** `settleDispute` accepts calls only from the resolver, and the vault re-checks that `freelancer + client == frozen balance`.
+- **The resolver is set once.** `setDisputeResolver` can never be called again, so an admin can't swap in a malicious resolver.
+- **EIP-712 rulings are signed against `DisputeResolver`.** Its address is the `verifyingContract` in the domain `("MilestoneLock", "1")`.
+
+### Functions
+
+| Contract | Function | Who | Purpose |
+|---|---|---|---|
+| Vault | `createEscrow(freelancer, amounts[], workWindow, reviewWindow)` | client | Lock funds. `freelancer = address(0)` is an open invite |
+| Vault | `accept(id)` / `cancel(id)` | freelancer / client | Join and start milestone 0, or cancel before acceptance |
+| Vault | `submitProof(id, cid)` | freelancer | Submit the evidence reference before the deadline |
+| Vault | `approve(id)` / `reject(id, reason)` | client | Release, or request a revision (the 2nd rejection opens a dispute) |
+| Vault | `claimRefund(id)` | anyone | Freelancer ghosted: refund all unreleased milestones |
+| Vault | `autoRelease(id, aiPassed)` | `AUTOMATION_ROLE` | Client ghosted: pay on pass, Tier 3 on fail |
+| Vault | `withdraw()` | any credited account | Pull payout. Works even while paused |
+| Vault | `settleDispute(...)` | resolver only | Pay out a frozen milestone |
+| Resolver | `proposeOffer` / `acceptOffer` | client, freelancer | Tier 1 negotiation |
+| Resolver | `recordAIReview(id, reportHash, eligible)` | `AUTOMATION_ROLE` | Tier 2 advisory record (hash only) |
+| Resolver | `resolveDispute(ruling, arbiterSig, signerSig)` | anyone (relayer) | Tier 3 dual-signed EIP-712 settlement |
+| Registry | `anchorEvidence(id, milestoneId, root)` | `EVIDENCE_ANCHOR_ROLE` | Commit an evidence hash or Merkle root |
+| All | `pause()` / `unpause()` | `PAUSER_ROLE` | Emergency stop (each contract pauses separately) |
 
 ```mermaid
 stateDiagram-v2
@@ -260,7 +307,31 @@ stateDiagram-v2
 - Separation of duties between arbiter and signer.
 - Disputed funds are frozen against ordinary release or refund.
 
-> 🚧 **Known gap:** `_validateAllocation` (the Tier 3 allocation check) is still a stub, so `resolveDispute` reverts until it is implemented. 36 of 46 tests pass; the 10 failing tests are all Tier 3.
+**Tests: 50 passing.** They cover the lifecycle, both ghosting paths, revision, all three dispute tiers, access control, pause, reentrancy, conservation, and the boundaries between the contracts.
+
+---
+
+## Deployment (Sepolia)
+
+Deployed on 2026-11-28 by the deployer `0x26c53161B9076235da337eb270Ed83fAE0B9083b`. Grace period 120 s, negotiation window 120 s (short values for live demos).
+
+| Contract | Address | Deploy tx |
+|---|---|---|
+| MilestoneEscrow | [`0x2fE4a99CD8644184F002A13c5983d6c85D323f40`](https://sepolia.etherscan.io/address/0x2fE4a99CD8644184F002A13c5983d6c85D323f40) | [`0x23244af3…7adf2`](https://sepolia.etherscan.io/tx/0x23244af360f1fb4cb80ed254d8974ebf7f2012141d92d542dd08bf57a6d7adf2) |
+| DisputeResolver | [`0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9`](https://sepolia.etherscan.io/address/0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9) | [`0xecd1f16a…ce5b`](https://sepolia.etherscan.io/tx/0xecd1f16a19e29546f9bc330916373b1b68ee16725a2d01daa46e80d7d7a4ce5b) |
+| EvidenceRegistry | [`0x4EE921e1005C309Df681E667CFc03F302629dbFb`](https://sepolia.etherscan.io/address/0x4EE921e1005C309Df681E667CFc03F302629dbFb) | [`0xc9bb4a7a…a5174`](https://sepolia.etherscan.io/tx/0xc9bb4a7a19e33c83d377736373b64c30ab55e019c9cc68e8f9ce47c9d40a5174) |
+
+**Live on-chain test results (all passed):**
+
+| Scenario | Flow | Key tx |
+|---|---|---|
+| Client ghosts | create → accept → submit → approve m0 → submit m1 → `autoRelease` → withdraw | [`0xda8b9e28…42af`](https://sepolia.etherscan.io/tx/0xda8b9e286f97ad67e6fb0391a699e70585489d9100a6aa367c519ae4601642af) |
+| Freelancer ghosts | create → accept → wait → `claimRefund` → withdraw | [`0xf9515225…775b`](https://sepolia.etherscan.io/tx/0xf951522554cd5c1d02a5d82e508c64e70f4087c51014b6ff5888aeff01c8775b) |
+| Tier 1 dispute (cross-contract) | reject ×2 → vault calls `openDispute` → offer → `acceptOffer` → resolver calls `settleDispute` → both withdraw | [`0xb8bfd1a7…499a`](https://sepolia.etherscan.io/tx/0xb8bfd1a75f955026dc6d91ce03b448bd6e6d78efa8f16689701e9378f8e2394a) |
+
+Tier 3 arbitration is covered by the local test suite. To run it on Sepolia, grant `ARBITER_ROLE` and `SETTLEMENT_SIGNER_ROLE` on the resolver to two different wallets.
+
+> The earlier single-contract deployment `0xb68B…AD59` is **deprecated**: its Tier 3 path always reverted.
 
 ---
 
@@ -272,10 +343,15 @@ MIlesstone/
 ├── CLAUDE.md           # working guide for AI-assisted development
 ├── project.md          # full product & architecture spec (source of truth)
 ├── change log.md       # changes, with JSON records
+├── backend-design.md   # backend design doc
+├── dock/example.json   # example request for every API endpoint
+├── src/, index.html    # frontend (Vite + React, mock data)
 ├── web3/               # Hardhat project
-│   ├── contracts/      # MilestoneEscrow.sol (+ test-only mocks)
+│   ├── contracts/      # MilestoneEscrow.sol, DisputeResolver.sol, EvidenceRegistry.sol,
+│   │                   # interfaces/IMilestoneEscrow.sol, mocks/ (test-only)
 │   ├── test/           # lifecycle, ghosting & revision, 3 dispute tiers, security
-│   ├── scripts/        # deploy.ts, onchain-test.ts
+│   ├── scripts/        # deploy.ts (deploys + wires all 3), onchain-test.ts
+│   ├── deployments/    # sepolia.json (addresses + tx hashes)
 │   └── hardhat.config.ts
 └── web/                # planned: Next.js app, API, worker, Prisma
 ```
@@ -294,7 +370,13 @@ npx hardhat run scripts/deploy.ts --network localhost         # terminal 2
 npx hardhat run scripts/onchain-test.ts --network localhost   # 3 scenarios, prints tx hashes
 
 # Sepolia (fill web3/.env first)
-npx hardhat run scripts/onchain-test.ts --network sepolia     # ~3 min, Etherscan links per tx
+npx hardhat run scripts/deploy.ts --network sepolia           # deploys + wires all 3 contracts
+EXISTING_CONTRACT=0x2fE4a99CD8644184F002A13c5983d6c85D323f40 \
+EXISTING_RESOLVER=0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9 \
+npx hardhat run scripts/onchain-test.ts --network sepolia     # ~5 min, Etherscan links per tx
+
+# Frontend (repo root)
+npm install && npm run dev
 ```
 
 ### Environment variables
@@ -306,19 +388,22 @@ Copy `web3/.env.example` to `web3/.env`. **Never commit `.env`. Use a dedicated 
 | `SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `ETHERSCAN_API_KEY` | Deploy and verify |
 | `ARBITER_ADDRESS`, `SETTLEMENT_SIGNER_ADDRESS` | Tier 3 keys (must be two different addresses) |
 | `AUTOMATION_ADDRESS` | Keeper / relayer (defaults to the deployer) |
+| `EVIDENCE_ANCHOR_ADDRESS` | Evidence relayer (defaults to `AUTOMATION_ADDRESS`) |
 | `GRACE_PERIOD_SECONDS`, `NEGOTIATION_WINDOW_SECONDS` | Timers (use 60–120 s for live demos) |
 | Backend (planned): `DATABASE_URL`, `REDIS_URL`, S3 credentials, `ANTHROPIC_API_KEY` | API, worker, evidence, AI review |
 
 ## Roadmap
 
-- [x] **Contract:** `MilestoneEscrow.sol` with roles, three dispute tiers, EIP-712, pull withdrawals and pause
+- [x] **Contracts:** split into vault + dispute resolver + evidence registry, with roles, three dispute tiers, EIP-712, pull withdrawals and pause
 - [x] **Tests:** ghosting paths, revision, negotiation, AI tier, arbitration, access control, reentrancy, conservation
-- [x] **Sepolia:** deployed, with the live scenario run verified on Etherscan
-- [ ] **Contract:** implement `_validateAllocation` to unblock Tier 3
+- [x] **Tier 3 allocation check** implemented (50/50 tests passing)
+- [x] **Sepolia:** all 3 contracts deployed, with the live scenario run verified on Etherscan
+- [x] **Frontend prototype:** Vite + React role dashboards (mock data)
+- [x] **Backend design** (`backend-design.md`) and API examples (`dock/example.json`)
 - [ ] **Backend foundation:** Postgres/Prisma, tenancy, auth, wallet linking
 - [ ] **Dispute engine:** outbox + BullMQ deadlines, evidence pipeline, event indexer
 - [ ] **AI review + arbitration:** Claude adapter, arbiter queue, signer authorization
-- [ ] **Dashboards:** org admin, client, freelancer, arbiter and signer consoles
+- [ ] **Dashboards:** connect the dashboards to wallets and the API; add arbiter and signer consoles
 - [ ] **Demo rehearsal** from a fresh deployment
 
 ## Demo script
@@ -327,7 +412,7 @@ Copy `web3/.env.example` to `web3/.env`. **Never commit `.env`. Use a dedicated 
 2. The invite link is shared in WhatsApp. The freelancer connects a wallet and accepts.
 3. The freelancer uploads evidence. The file is stored privately, and its hash appears on-chain on Etherscan.
 4. The client goes silent. The keeper runs the AI review, the policy checks pass, and `autoRelease` pays the freelancer.
-5. Next milestone: the client rejects twice. The dispute settles by mutual offer, or goes on to AI review and a dual-signed arbiter ruling.
+5. Next milestone: the client rejects twice. The vault freezes the funds and hands the case to `DisputeResolver`. It settles by mutual offer, or goes on to AI review and a dual-signed arbiter ruling.
 6. Last milestone: the freelancer goes silent, and `claimRefund` returns the remaining funds to the client.
 
 ## Scope
