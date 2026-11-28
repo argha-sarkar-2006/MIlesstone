@@ -4,8 +4,18 @@ import { keccak256, toBytes } from "viem";
 
 const canonicalizeImpl = canonicalizeFn as unknown as (input: unknown) => string | undefined;
 
+/** RFC 8785 has no BigInt; encode wei-style bigints as decimal strings (the API's own wire format). */
+function normalizeBigInts(value: unknown): unknown {
+  if (typeof value === "bigint") return value.toString();
+  if (Array.isArray(value)) return value.map(normalizeBigInts);
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, normalizeBigInts(v)]));
+  }
+  return value;
+}
+
 export function canonicalJson(value: unknown): string {
-  const result = canonicalizeImpl(value);
+  const result = canonicalizeImpl(normalizeBigInts(value));
   if (result === undefined) {
     throw new Error("Value cannot be represented in RFC 8785 canonical JSON");
   }

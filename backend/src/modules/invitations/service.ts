@@ -241,16 +241,20 @@ export async function acceptInvitation(
       },
     });
 
-    if (role === "FREELANCER") {
+    // RLS `escrow_write` only lets the escrow's creator update it, but the invitee (not the creator)
+    // is the actor here. The token was just consumed and its email checked above, so record the
+    // invitee's wallet under a short-lived system scope, then restore the caller's scope.
+    await tx.$executeRaw`SELECT set_config('app.scope', 'system', true)`;
+    try {
       await tx.escrow.update({
         where: { id: inv.escrow_id },
-        data: { freelancerAddress: wallet.address.toLowerCase() },
+        data:
+          role === "FREELANCER"
+            ? { freelancerAddress: wallet.address.toLowerCase() }
+            : { clientAddress: wallet.address.toLowerCase() },
       });
-    } else {
-      await tx.escrow.update({
-        where: { id: inv.escrow_id },
-        data: { clientAddress: wallet.address.toLowerCase() },
-      });
+    } finally {
+      await tx.$executeRaw`SELECT set_config('app.scope', ${ctx.scope}, true)`;
     }
 
     await tx.deadline.updateMany({
