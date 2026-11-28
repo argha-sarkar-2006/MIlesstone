@@ -32,6 +32,22 @@ function parseRole(role: string): DashboardRole {
   throw new ApiError("NOT_FOUND", `Unknown dashboard role '${role}'`);
 }
 
+function canAccessDashboardRole(ctx: Ctx, role: DashboardRole): boolean {
+  const isAdmin = ctx.accountRole === "ADMIN" || ctx.platformRoles.includes("SUPER_ADMIN");
+  if (isAdmin) return role === "admin";
+  if (ctx.accountRole === "FREELANCER") return role === "freelancer";
+  return role === "client";
+}
+
+function assertRoleAccess(ctx: Ctx, role: DashboardRole): void {
+  if (!canAccessDashboardRole(ctx, role)) {
+    throw new ApiError(
+      "FORBIDDEN",
+      `Account role '${ctx.accountRole}' is not authorized to access the '${role}' dashboard`
+    );
+  }
+}
+
 function escrowScopeWhere(role: DashboardRole, userId: string): Prisma.EscrowWhereInput {
   if (role === "client") {
     return {
@@ -68,21 +84,29 @@ export async function getDashboardIndex(ctx: Ctx, tx: Tx) {
     tx.walletLink.count({ where: { userId } }),
   ]);
 
+  const allowedDashboards = Object.fromEntries(
+    (["admin", "client", "freelancer"] as const)
+      .filter((r) => canAccessDashboardRole(ctx, r))
+      .map((r) => [r, DASHBOARD_CATALOG[r]])
+  );
+
   return {
     summary: {
       escrowCount,
       unreadNotifications,
       openDisputes,
       linkedWallets: wallets,
+      accountRole: ctx.accountRole,
       platformRoles: ctx.platformRoles,
     },
-    dashboards: DASHBOARD_CATALOG,
+    dashboards: allowedDashboards,
   };
 }
 
 export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
   const role = parseRole(rawRole);
   const userId = requireActorUserId(ctx);
+  assertRoleAccess(ctx, role);
   const where = escrowScopeWhere(role, userId);
 
   const [escrows, deadlines, disputes, payments, notifications] = await Promise.all([
@@ -191,6 +215,7 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
 
 export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: string) {
   const role = parseRole(rawRole);
+  assertRoleAccess(ctx, role);
   const meta: DashboardPageMeta | undefined = DASHBOARD_CATALOG[role].find((p) => p.page === page);
   if (!meta) {
     throw new ApiError("NOT_FOUND", `Page '${page}' does not exist in '${role}' dashboard`);

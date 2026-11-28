@@ -1,6 +1,8 @@
 import React, { useState } from "react";
+import { useAuth } from "../../auth/AuthContext";
 import { ADMIN_DATA } from "../../data/adminData";
 import { Icon } from "../shared/Icons";
+import { LiveOverviewPanel } from "../views/LiveOverviewPanel";
 import { KpiStrip } from "./KpiStrip";
 import { EscrowOverviewCard } from "./EscrowOverviewCard";
 import { FundedReleasedChart } from "./FundedReleasedChart";
@@ -18,7 +20,22 @@ const RANGES = [
 ] as const;
 
 export function AdminDashboard({ searchQuery, onNavigate, onActionModal, onToast }: DashboardProps) {
+  const { status } = useAuth();
   const [range, setRange] = useState<"30d" | "90d" | "YTD">("30d");
+
+  if (status === "authenticated") {
+    return (
+      <LiveOverviewPanel
+        role="admin"
+        title="Operations Overview"
+        subtitle="Portfolio escrows, deadlines, disputes, and settlement telemetry"
+        primaryActionLabel="New agreement"
+        searchQuery={searchQuery}
+        onNavigate={onNavigate}
+        onActionModal={onActionModal}
+      />
+    );
+  }
   const q = searchQuery.trim().toLowerCase();
 
   const rangeInfo = RANGES.find((r) => r.id === range) || RANGES[0];

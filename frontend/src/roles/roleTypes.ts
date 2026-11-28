@@ -1,11 +1,7 @@
-export type RolePageAction = {
-  title: string;
-  description: string;
-  confirmLabel?: string;
-  secondaryLabel?: string;
-  bullets?: string[];
-  meta?: string;
-};
+import type { ReactElement } from "react";
+import type { DashboardAction } from "../types/dashboard";
+
+export type RolePageAction = DashboardAction;
 
 export type RolePageProps = {
   searchQuery: string;
@@ -15,5 +11,3 @@ export type RolePageProps = {
 };
 
 export type RolePageComponent = (props: RolePageProps) => ReactElement;
-import type { ReactElement } from "react";
-

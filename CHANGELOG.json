@@ -2,6 +2,30 @@
   "project": "MilestoneLock",
   "entries": [
     {
+      "date": "2026-11-29",
+      "title": "Role-locked authentication, real domain modals & live dashboard integration",
+      "type": "fullstack",
+      "added": [
+        "Prisma migration 0005_user_auth_role (AccountRole enum ADMIN/CLIENT/FREELANCER and passwordHash) plus scrypt password hashing helper and updated seed.",
+        "POST /api/v1/auth/register and email OTP token generation on POST /api/v1/auth/challenge.",
+        "Frontend AuthProvider and LoginPage supporting Email+Password Sign In, Register, Wallet (SIWE), and Email Code (OTP).",
+        "LiveActionViews and expanded PageFrame/ActionModal wiring for escrows, invitations, milestones, evidence upload/download, disputes, payouts/withdrawals, wallets, API keys, notifications, and webhooks."
+      ],
+      "changed": [
+        "Removed passwordless demo login bypass, offline-demo fallback, and sidebar role switcher; enforced strict accountRole RBAC in both backend dashboard endpoints and frontend RootRouter.",
+        "Removed internal API path strings from user-facing frontend UI copy and removed legacy root db.json, dak-config.json, and duplicate vite.config.ts."
+      ],
+      "validation": {
+        "backendMigrateAndSeed": "passed",
+        "backendTypecheck": "passed",
+        "backendLint": "passed",
+        "backendUnitTests": "20 passed across 6 files",
+        "backendBuild": "passed",
+        "frontendTypecheck": "passed",
+        "frontendBuild": "passed (121 modules)"
+      }
+    },
+    {
       "date": "2026-11-28",
       "title": "Swagger OpenAPI documentation, single versioned POST login & dashboard page APIs",
       "type": "backend",

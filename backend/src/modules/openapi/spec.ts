@@ -163,21 +163,56 @@ export function buildOpenApiDocument(serverUrl?: string) {
     "/api/v1/auth/challenge": {
       post: {
         tags: ["Auth & Login"],
-        summary: "Issue SIWE login challenge nonce & EIP-4361 message",
-        description: "Public step 1 before calling POST /api/v1/auth/login with provider='siwe'. Nonce is stored in Redis with a 5-minute TTL.",
+        summary: "Issue SIWE or Email verification login challenge before POST /api/v1/auth/login",
+        description:
+          "Supports `provider: 'siwe'` (issues Redis 5-minute nonce + EIP-4361 message) and `provider: 'email'` (issues 15-minute VerificationToken code sent via SMTP when enabled).",
         operationId: "postAuthChallenge",
         requestBody: {
           schema: {
-            type: "object",
-            required: ["address"],
-            properties: {
-              provider: { type: "string", enum: ["siwe"], default: "siwe" },
-              address: { $ref: "#/components/schemas/EvmAddress" },
-            },
+            oneOf: [
+              {
+                type: "object",
+                required: ["provider", "address"],
+                properties: {
+                  provider: { type: "string", enum: ["siwe"] },
+                  address: { $ref: "#/components/schemas/EvmAddress" },
+                },
+              },
+              {
+                type: "object",
+                required: ["provider", "email"],
+                properties: {
+                  provider: { type: "string", enum: ["email"] },
+                  email: { type: "string", format: "email" },
+                },
+              },
+            ],
           },
           example: { provider: "siwe", address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" },
         },
-        responses: stdResponses("200", "SIWE login challenge issued"),
+        responses: stdResponses("200", "Login challenge issued"),
+      },
+    },
+    "/api/v1/auth/register": {
+      post: {
+        tags: ["Auth & Login"],
+        summary: "Register a new Client or Freelancer account with email & password",
+        description:
+          "Creates a User with scrypt-hashed password and accountRole ('CLIENT' or 'FREELANCER'), creates a 7-day session, and sets the HTTP-only session cookie.",
+        operationId: "postAuthRegister",
+        requestBody: {
+          schema: {
+            type: "object",
+            required: ["name", "email", "password"],
+            properties: {
+              name: { type: "string", minLength: 2, maxLength: 120 },
+              email: { type: "string", format: "email" },
+              password: { type: "string", minLength: 8, maxLength: 128 },
+              role: { type: "string", enum: ["CLIENT", "FREELANCER"], default: "CLIENT" },
+            },
+          },
+        },
+        responses: stdResponses("201", "Account created and signed in", { $ref: "#/components/schemas/LoginResponse" }),
       },
     },
     "/api/v1/auth/login": {
@@ -185,11 +220,11 @@ export function buildOpenApiDocument(serverUrl?: string) {
         tags: ["Auth & Login"],
         summary: "Single unified POST login endpoint (all roles & dashboards)",
         description:
-          "Versioned single login endpoint under /api/v1/auth/login. Sets the HTTP-only session cookie (`authjs.session-token` / `__Secure-authjs.session-token`) and returns user profile, active platform roles, linked wallets, and accessible dashboards (`admin`, `client`, `freelancer`, `arbiter`, `signer`, `platform_admin`). Supports `provider: 'siwe'`, `provider: 'token'`, and `provider: 'demo'` (when DEMO_MODE=true in non-production).",
+          "Versioned single login endpoint under /api/v1/auth/login. Sets the HTTP-only session cookie (`authjs.session-token` / `__Secure-authjs.session-token`) and returns user profile (with locked `role`), active platform roles, linked wallets, and accessible dashboards. Supports `provider: 'password'`, `provider: 'siwe'`, and `provider: 'token'`.",
         operationId: "postSingleLogin",
         requestBody: {
           schema: { $ref: "#/components/schemas/SingleLoginRequest" },
-          example: { provider: "demo", email: "superadmin1@milestonelock.local", name: "Super Admin 1" },
+          example: { provider: "password", email: "client@milestonelock.local", password: "Milestone@123" },
         },
         responses: stdResponses("200", "Authenticated session created", { $ref: "#/components/schemas/LoginResponse" }),
       },
@@ -1409,11 +1444,21 @@ export function buildOpenApiDocument(serverUrl?: string) {
           oneOf: [
             {
               type: "object",
+              required: ["provider", "email", "password"],
+              properties: {
+                provider: { type: "string", enum: ["password"] },
+                email: { type: "string", format: "email" },
+                password: { type: "string", minLength: 1, maxLength: 128 },
+              },
+            },
+            {
+              type: "object",
               required: ["provider", "message", "signature"],
               properties: {
                 provider: { type: "string", enum: ["siwe"] },
                 message: { type: "string", minLength: 10 },
                 signature: { $ref: "#/components/schemas/Signature65" },
+                role: { type: "string", enum: ["CLIENT", "FREELANCER"] },
               },
             },
             {
@@ -1423,15 +1468,6 @@ export function buildOpenApiDocument(serverUrl?: string) {
                 provider: { type: "string", enum: ["token"] },
                 email: { type: "string", format: "email" },
                 token: { type: "string", minLength: 6 },
-              },
-            },
-            {
-              type: "object",
-              required: ["provider", "email"],
-              properties: {
-                provider: { type: "string", enum: ["demo"] },
-                email: { type: "string", format: "email" },
-                name: { type: "string" },
               },
             },
           ],

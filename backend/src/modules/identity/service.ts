@@ -21,6 +21,7 @@ export async function getMe(ctx: Ctx, tx: Tx) {
       id: user.id,
       name: user.name,
       email: user.email,
+      role: user.accountRole,
     },
     platformRoles: user.platformRoleGrants.map((g) => ({
       id: g.id,
@@ -33,7 +34,10 @@ export async function getMe(ctx: Ctx, tx: Tx) {
       chainId: w.chainId,
       verifiedAt: w.verifiedAt.toISOString(),
     })),
-    availableDashboards: buildDashboardsForRoles(user.platformRoleGrants.map((g) => g.role)),
+    availableDashboards: buildDashboardsForRoles(
+      user.platformRoleGrants.map((g) => g.role),
+      user.accountRole
+    ),
   };
 }
 

@@ -1,13 +1,15 @@
-import { randomBytes } from "node:crypto";
-import type { PlatformRole } from "@prisma/client";
+import { randomBytes, randomInt } from "node:crypto";
+import type { AccountRole, PlatformRole } from "@prisma/client";
+import nodemailer from "nodemailer";
 import { getAddress, recoverMessageAddress, type Address, type Hex } from "viem";
 import { createSiweMessage, parseSiweMessage } from "viem/siwe";
 import { sha256Hex } from "../../shared/canonical";
 import { withSystem, type Ctx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
-import { getRedis } from "../../shared/http/ratelimit";
+import { logger } from "../../shared/logger";
 import { addSeconds } from "../../shared/time";
 import { insertAuditLog } from "../audit/repo";
+import { hashPassword, verifyPassword } from "./password";
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -18,29 +20,38 @@ export type DashboardLink = {
   apiOverviewPath: string;
 };
 
-export function buildDashboardsForRoles(platformRoles: PlatformRole[]): DashboardLink[] {
-  const base: DashboardLink[] = [
-    {
+export function buildDashboardsForRoles(
+  platformRoles: PlatformRole[],
+  accountRole: AccountRole = "CLIENT"
+): DashboardLink[] {
+  const list: DashboardLink[] = [];
+  const isAdmin = accountRole === "ADMIN" || platformRoles.includes("SUPER_ADMIN");
+
+  if (isAdmin) {
+    list.push({
       role: "admin",
       label: "Operations Dashboard",
       frontendPath: "/admin",
       apiOverviewPath: "/api/v1/dashboard/admin/overview",
-    },
-    {
-      role: "client",
-      label: "Client Dashboard",
-      frontendPath: "/client",
-      apiOverviewPath: "/api/v1/dashboard/client/overview",
-    },
-    {
+    });
+  } else if (accountRole === "FREELANCER") {
+    list.push({
       role: "freelancer",
       label: "Freelancer Dashboard",
       frontendPath: "/freelancer",
       apiOverviewPath: "/api/v1/dashboard/freelancer/overview",
-    },
-  ];
+    });
+  } else {
+    list.push({
+      role: "client",
+      label: "Client Dashboard",
+      frontendPath: "/client",
+      apiOverviewPath: "/api/v1/dashboard/client/overview",
+    });
+  }
+
   if (platformRoles.includes("ARBITER")) {
-    base.push({
+    list.push({
       role: "arbiter",
       label: "Arbiter Case Queue",
       frontendPath: "/arbiter",
@@ -48,7 +59,7 @@ export function buildDashboardsForRoles(platformRoles: PlatformRole[]): Dashboar
     });
   }
   if (platformRoles.includes("SETTLEMENT_SIGNER")) {
-    base.push({
+    list.push({
       role: "signer",
       label: "Settlement Signer Queue",
       frontendPath: "/signer",
@@ -56,23 +67,79 @@ export function buildDashboardsForRoles(platformRoles: PlatformRole[]): Dashboar
     });
   }
   if (platformRoles.includes("SUPER_ADMIN")) {
-    base.push({
+    list.push({
       role: "platform_admin",
       label: "Platform Super Admin",
       frontendPath: "/platform-admin",
       apiOverviewPath: "/api/v1/admin/health",
     });
   }
-  return base;
+  return list;
 }
 
-export async function issueLoginChallenge(address: Address) {
+export type ChallengeInput =
+  | { provider: "siwe"; address: Address }
+  | { provider: "email"; email: string };
+
+export async function issueLoginChallenge(input: ChallengeInput | Address) {
+  const req: ChallengeInput =
+    typeof input === "string" ? { provider: "siwe", address: input } : input;
+
+  if (req.provider === "email") {
+    const email = req.email.trim().toLowerCase();
+    const rawCode = String(randomInt(100000, 1000000));
+    const secret = process.env.AUTH_SECRET ?? "";
+    const tokenHash = sha256Hex(`${rawCode}${secret}`);
+    const expiresAt = addSeconds(new Date(), 15 * 60);
+
+    await withSystem("auth.challenge.email", async (tx) => {
+      await tx.verificationToken.deleteMany({ where: { identifier: email } });
+      await tx.verificationToken.create({
+        data: {
+          identifier: email,
+          token: tokenHash,
+          expires: expiresAt,
+        },
+      });
+    });
+
+    if (process.env.NOTIFICATION_EMAIL_ENABLED === "true" && process.env.EMAIL_SERVER) {
+      const transport = nodemailer.createTransport(process.env.EMAIL_SERVER);
+      await transport.sendMail({
+        from: process.env.EMAIL_FROM ?? "noreply@milestonelock.local",
+        to: email,
+        subject: "Your MilestoneLock login code",
+        text: `Your one-time MilestoneLock login code is: ${rawCode} (expires in 15 minutes).`,
+      });
+    } else {
+      logger.info({ email, code: rawCode }, "auth.challenge.email issued (SMTP disabled)");
+    }
+
+    const exposeDevToken =
+      process.env.NODE_ENV !== "production" && process.env.DEMO_MODE === "true";
+
+    return {
+      provider: "email" as const,
+      sent: true,
+      expiresAt: expiresAt.toISOString(),
+      ...(exposeDevToken ? { devToken: rawCode } : {}),
+    };
+  }
+
   const nonce = randomBytes(16).toString("hex");
   const ttlSec = 300;
   const expiresAt = addSeconds(new Date(), ttlSec);
-  const checksummed = getAddress(address);
+  const checksummed = getAddress(req.address);
 
-  await getRedis().setex(`siwe:login:${nonce}`, ttlSec, checksummed.toLowerCase());
+  await withSystem("auth.challenge.siwe", async (tx) => {
+    await tx.verificationToken.create({
+      data: {
+        identifier: `siwe:login:${nonce}`,
+        token: checksummed.toLowerCase(),
+        expires: expiresAt,
+      },
+    });
+  });
 
   const domain = process.env.APP_DOMAIN ?? "localhost:3000";
   const uri = process.env.APP_URL ?? "http://localhost:3000";
@@ -88,41 +155,121 @@ export async function issueLoginChallenge(address: Address) {
     statement: "Sign in to MilestoneLock.",
   });
 
-  return { nonce, message, expiresAt: expiresAt.toISOString() };
+  return { provider: "siwe" as const, nonce, message, expiresAt: expiresAt.toISOString() };
+}
+
+function formatSessionResponse(
+  sessionToken: string,
+  expires: Date,
+  user: {
+    id: string;
+    name: string | null;
+    email: string | null;
+    accountRole: AccountRole;
+    platformRoleGrants: { id: string; role: PlatformRole; walletAddress: string | null }[];
+    walletLinks: { id: string; address: string; chainId: number; verifiedAt: Date }[];
+  }
+) {
+  const platformRoles = user.platformRoleGrants.map((g) => g.role);
+  return {
+    sessionToken,
+    expiresAt: expires.toISOString(),
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.accountRole,
+    },
+    platformRoles: user.platformRoleGrants.map((g) => ({
+      id: g.id,
+      role: g.role,
+      walletAddress: g.walletAddress ? getAddress(g.walletAddress) : null,
+    })),
+    wallets: user.walletLinks.map((w) => ({
+      id: w.id,
+      address: getAddress(w.address),
+      chainId: w.chainId,
+      verifiedAt: w.verifiedAt.toISOString(),
+    })),
+    availableDashboards: buildDashboardsForRoles(platformRoles, user.accountRole),
+  };
+}
+
+export async function registerUser(
+  ctx: Ctx,
+  input: { name: string; email: string; password: string; role: "CLIENT" | "FREELANCER" }
+) {
+  const now = new Date();
+  const expires = addSeconds(now, SESSION_TTL_SECONDS);
+  const email = input.email.trim().toLowerCase();
+  const passwordHash = hashPassword(input.password);
+
+  return withSystem(
+    "auth.register",
+    async (tx) => {
+      const existing = await tx.user.findUnique({ where: { email } });
+      if (existing) {
+        throw new ApiError("INVALID_STATE", "An account with this email already exists");
+      }
+
+      const user = await tx.user.create({
+        data: {
+          email,
+          name: input.name.trim(),
+          passwordHash,
+          accountRole: input.role,
+        },
+        include: {
+          platformRoleGrants: { where: { status: "ACTIVE", revokedAt: null } },
+          walletLinks: true,
+        },
+      });
+
+      const sessionToken = randomBytes(32).toString("hex");
+      await tx.session.create({
+        data: { sessionToken, userId: user.id, expires },
+      });
+
+      await insertAuditLog(tx, {
+        requestId: ctx.requestId,
+        actorType: "USER",
+        actorId: user.id,
+        action: "auth.register",
+        entityType: "user",
+        entityId: user.id,
+        metadata: { role: input.role },
+      });
+
+      return formatSessionResponse(sessionToken, expires, user);
+    },
+    { requestId: ctx.requestId }
+  );
 }
 
 export type SingleLoginInput =
-  | { provider: "siwe"; message: string; signature: Hex }
-  | { provider: "token"; email: string; token: string }
-  | { provider: "demo"; email: string; name?: string };
+  | { provider: "password"; email: string; password: string }
+  | { provider: "siwe"; message: string; signature: Hex; role?: "CLIENT" | "FREELANCER" }
+  | { provider: "token"; email: string; token: string };
 
 export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
   const now = new Date();
   const expires = addSeconds(now, SESSION_TTL_SECONDS);
 
-  if (input.provider === "demo") {
-    if (process.env.DEMO_MODE !== "true" || process.env.NODE_ENV === "production") {
-      throw new ApiError("FORBIDDEN", "Demo login is disabled outside DEMO_MODE");
-    }
+  if (input.provider === "password") {
     const email = input.email.trim().toLowerCase();
     return withSystem(
-      "auth.login.demo",
+      "auth.login.password",
       async (tx) => {
-        const user = await tx.user.upsert({
+        const user = await tx.user.findUnique({
           where: { email },
-          create: {
-            email,
-            name: input.name ?? email.split("@")[0],
-            emailVerified: now,
-          },
-          update: {
-            ...(input.name ? { name: input.name } : {}),
-          },
           include: {
             platformRoleGrants: { where: { status: "ACTIVE", revokedAt: null } },
             walletLinks: true,
           },
         });
+        if (!user || !verifyPassword(input.password, user.passwordHash)) {
+          throw new ApiError("AUTH_REQUIRED", "Invalid email or password");
+        }
         if (user.disabledAt) {
           throw new ApiError("FORBIDDEN", "Account is disabled");
         }
@@ -137,26 +284,9 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
           action: "auth.login",
           entityType: "user",
           entityId: user.id,
-          metadata: { provider: "demo" },
+          metadata: { provider: "password", role: user.accountRole },
         });
-        const platformRoles = user.platformRoleGrants.map((g) => g.role);
-        return {
-          sessionToken,
-          expiresAt: expires.toISOString(),
-          user: { id: user.id, name: user.name, email: user.email },
-          platformRoles: user.platformRoleGrants.map((g) => ({
-            id: g.id,
-            role: g.role,
-            walletAddress: g.walletAddress ? getAddress(g.walletAddress) : null,
-          })),
-          wallets: user.walletLinks.map((w) => ({
-            id: w.id,
-            address: getAddress(w.address),
-            chainId: w.chainId,
-            verifiedAt: w.verifiedAt.toISOString(),
-          })),
-          availableDashboards: buildDashboardsForRoles(platformRoles),
-        };
+        return formatSessionResponse(sessionToken, expires, user);
       },
       { requestId: ctx.requestId }
     );
@@ -185,18 +315,22 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
           where: { identifier_token: { identifier: consumed.identifier, token: consumed.token } },
         });
 
-        const user = await tx.user.upsert({
-          where: { email },
-          create: { email, name: email.split("@")[0], emailVerified: now },
-          update: { emailVerified: now },
+        const existingUser = await tx.user.findUnique({ where: { email } });
+        if (!existingUser) {
+          throw new ApiError("AUTH_REQUIRED", "No account registered for this email; register first");
+        }
+        if (existingUser.disabledAt) {
+          throw new ApiError("FORBIDDEN", "Account is disabled");
+        }
+
+        const user = await tx.user.update({
+          where: { id: existingUser.id },
+          data: { emailVerified: now },
           include: {
             platformRoleGrants: { where: { status: "ACTIVE", revokedAt: null } },
             walletLinks: true,
           },
         });
-        if (user.disabledAt) {
-          throw new ApiError("FORBIDDEN", "Account is disabled");
-        }
 
         const sessionToken = randomBytes(32).toString("hex");
         await tx.session.create({
@@ -211,24 +345,7 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
           entityId: user.id,
           metadata: { provider: "token" },
         });
-        const platformRoles = user.platformRoleGrants.map((g) => g.role);
-        return {
-          sessionToken,
-          expiresAt: expires.toISOString(),
-          user: { id: user.id, name: user.name, email: user.email },
-          platformRoles: user.platformRoleGrants.map((g) => ({
-            id: g.id,
-            role: g.role,
-            walletAddress: g.walletAddress ? getAddress(g.walletAddress) : null,
-          })),
-          wallets: user.walletLinks.map((w) => ({
-            id: w.id,
-            address: getAddress(w.address),
-            chainId: w.chainId,
-            verifiedAt: w.verifiedAt.toISOString(),
-          })),
-          availableDashboards: buildDashboardsForRoles(platformRoles),
-        };
+        return formatSessionResponse(sessionToken, expires, user);
       },
       { requestId: ctx.requestId }
     );
@@ -272,16 +389,25 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
   }
 
   const normalizedAddr = getAddress(parsed.address).toLowerCase();
-  const storedAddr = await getRedis().getdel(`siwe:login:${parsed.nonce}`);
-  if (!storedAddr || storedAddr !== normalizedAddr) {
-    throw new ApiError("SIWE_INVALID", "SIWE challenge nonce expired, missing, or already used");
-  }
-
   const msgHash = sha256Hex(input.message);
 
   return withSystem(
     "auth.login.siwe",
     async (tx) => {
+      const challengeRow = await tx.verificationToken.findFirst({
+        where: {
+          identifier: `siwe:login:${parsed.nonce}`,
+          token: normalizedAddr,
+          expires: { gt: now },
+        },
+      });
+      if (!challengeRow) {
+        throw new ApiError("SIWE_INVALID", "SIWE challenge nonce expired, missing, or already used");
+      }
+      await tx.verificationToken.delete({
+        where: { identifier_token: { identifier: challengeRow.identifier, token: challengeRow.token } },
+      });
+
       let existingLink = await tx.walletLink.findUnique({
         where: { address: normalizedAddr },
         include: {
@@ -298,6 +424,7 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
         const createdUser = await tx.user.create({
           data: {
             name: `${normalizedAddr.slice(0, 6)}...${normalizedAddr.slice(-4)}`,
+            accountRole: input.role ?? "CLIENT",
             walletLinks: {
               create: {
                 address: normalizedAddr,
@@ -328,7 +455,6 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
         throw new ApiError("FORBIDDEN", "Account is disabled");
       }
 
-      // Record consumed SIWE nonce so step-up routes recognize this fresh signature for 10m
       await tx.siweNonce.create({
         data: {
           nonce: parsed.nonce!,
@@ -352,24 +478,7 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
         metadata: { provider: "siwe", address: normalizedAddr },
       });
 
-      const platformRoles = user.platformRoleGrants.map((g) => g.role);
-      return {
-        sessionToken,
-        expiresAt: expires.toISOString(),
-        user: { id: user.id, name: user.name, email: user.email },
-        platformRoles: user.platformRoleGrants.map((g) => ({
-          id: g.id,
-          role: g.role,
-          walletAddress: g.walletAddress ? getAddress(g.walletAddress) : null,
-        })),
-        wallets: user.walletLinks.map((w) => ({
-          id: w.id,
-          address: getAddress(w.address),
-          chainId: w.chainId,
-          verifiedAt: w.verifiedAt.toISOString(),
-        })),
-        availableDashboards: buildDashboardsForRoles(platformRoles),
-      };
+      return formatSessionResponse(sessionToken, expires, user);
     },
     { requestId: ctx.requestId }
   );
