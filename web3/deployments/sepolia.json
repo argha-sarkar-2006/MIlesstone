@@ -1,0 +1,17 @@
+{
+  "network": "sepolia",
+  "MilestoneEscrow": {
+    "address": "0x2fE4a99CD8644184F002A13c5983d6c85D323f40",
+    "deployTx": "0x23244af360f1fb4cb80ed254d8974ebf7f2012141d92d542dd08bf57a6d7adf2"
+  },
+  "DisputeResolver": {
+    "address": "0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9",
+    "deployTx": "0xecd1f16a19e29546f9bc330916373b1b68ee16725a2d01daa46e80d7d7a4ce5b"
+  },
+  "EvidenceRegistry": {
+    "address": "0x4EE921e1005C309Df681E667CFc03F302629dbFb",
+    "deployTx": "0xc9bb4a7a19e33c83d377736373b64c30ab55e019c9cc68e8f9ce47c9d40a5174"
+  },
+  "grace": 120,
+  "negotiation": 120
+}
