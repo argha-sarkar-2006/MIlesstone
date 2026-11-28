@@ -1,4 +1,4 @@
-import type { PlatformRole } from "@prisma/client";
+import type { AccountRole, PlatformRole } from "@prisma/client";
 import { basePrisma } from "./prisma";
 import { tenantExtension } from "./extension";
 import { newRequestId } from "../ids";
@@ -21,6 +21,7 @@ export type CtxScope = "user" | "api_key" | "arbiter" | "signer" | "platform_adm
 export type Ctx = {
   requestId: string;
   actor: Actor;
+  accountRole: AccountRole;
   participantRole: "CLIENT" | "FREELANCER" | null;
   platformRoles: PlatformRole[];
   scope: CtxScope;
@@ -30,6 +31,7 @@ export function systemCtx(reason: string, requestId?: string): Ctx {
   return {
     requestId: requestId ?? newRequestId(),
     actor: { type: "SYSTEM", actorId: `SYSTEM:${reason}` },
+    accountRole: "ADMIN",
     participantRole: null,
     platformRoles: [],
     scope: "system",

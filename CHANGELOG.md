@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-29 — Role-locked authentication, real domain modals & live dashboard integration
+
+### Added
+
+- Database `AccountRole` (`ADMIN`, `CLIENT`, `FREELANCER`) and scrypt `passwordHash` migration (`backend/prisma/migrations/0005_user_auth_role`) with password hashing utility (`backend/src/modules/identity/password.ts`) and seeded credentials (`backend/prisma/seed.ts`).
+- `POST /api/v1/auth/register` (`backend/src/app/api/v1/auth/register/route.ts`) and `provider: "email"` one-time code issuance on `POST /api/v1/auth/challenge`.
+- `AuthProvider` (`frontend/src/auth/AuthContext.tsx`) and `LoginPage` (`frontend/src/components/auth/LoginPage.tsx`) supporting Email + Password Sign In, Client/Freelancer Registration, Wallet (SIWE), and Email Code (OTP).
+- Full interactive domain workflows in `frontend/src/components/views/LiveActionViews.tsx` and `ActionModal.tsx` covering escrow inspection/terms/funding/acceptance/cancel/refund/discard/invites, milestone review/revision/objection/dispute/submissions, Tier 1 dispute offers, presigned evidence upload & signed download, SIWE wallet linking, payout withdrawal, API keys, and webhooks.
+- Live Vite dev proxy (`frontend/vite.config.ts`) forwarding `/api`, `/docs`, and `/swagger-ui` to `VITE_API_URL`.
+
+### Changed
+
+- Removed passwordless `demo` login bypasses, unauthenticated offline-demo preview access, and the sidebar role switcher (`admin | client | freelancer`); locked both backend (`assertRoleAccess` in `dashboard/service.ts`) and frontend (`allowedRoleFromSession` in `frontend/src/main.tsx`, `Sidebar.tsx`, `TopBar.tsx`) to the authenticated user's assigned role.
+- Moved SIWE login challenge storage into PostgreSQL `VerificationToken` and added `noTx: true` on `/api/v1/auth/{login,challenge,logout}` in `backend/src/shared/http/route.ts`.
+- Cleaned user-facing frontend UI copy to remove raw endpoint paths and internal database jargon, and removed stray JSON-Server/root config files (`db.json`, `dak-config.json`, root `vite.config.ts`).
+
+### Validation
+
+- `backend/`: `npm run db:migrate`, `npm run db:seed`, `npx prisma generate`, `npm run typecheck`, `npm run lint`, `npm test` (6 files, 20 tests), and `npm run build` — passed.
+- `frontend/`: `npm run typecheck` and `npm run build` (121 modules) — passed.
+
 ## 2026-11-28 — Swagger OpenAPI documentation, single versioned POST login & dashboard page APIs
 
 ### Added

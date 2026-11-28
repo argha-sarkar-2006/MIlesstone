@@ -2,6 +2,7 @@ export { auth, handlers, signIn, signOut } from "./auth";
 export {
   buildDashboardsForRoles,
   issueLoginChallenge,
+  registerUser,
   singleLogin,
   logoutSession,
   type DashboardLink,

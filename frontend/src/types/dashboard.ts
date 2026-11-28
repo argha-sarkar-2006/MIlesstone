@@ -4,6 +4,21 @@ import { CLIENT_DATA } from "../data/clientData";
 import { FREELANCER_DATA } from "../data/freelancerData";
 import type { DashboardRole } from "../data/navigationData";
 
+export type LiveActionKind =
+  | "create_escrow"
+  | "invite_participant"
+  | "accept_invitation"
+  | "inspect_escrow"
+  | "inspect_milestone"
+  | "inspect_dispute"
+  | "upload_evidence"
+  | "inspect_evidence"
+  | "withdraw_payout"
+  | "link_wallet"
+  | "create_api_key"
+  | "create_webhook"
+  | "mark_notification_read";
+
 export type DashboardAction = {
   title: string;
   description: string;
@@ -11,6 +26,9 @@ export type DashboardAction = {
   secondaryLabel?: string;
   bullets?: string[];
   meta?: string;
+  liveKind?: LiveActionKind;
+  recordId?: string;
+  defaultRole?: "CLIENT" | "FREELANCER";
 };
 export type DashboardNavigation = (page: string) => void;
 export type DashboardActionHandler = (action: DashboardAction) => void;

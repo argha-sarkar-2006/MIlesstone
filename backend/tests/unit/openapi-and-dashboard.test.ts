@@ -58,15 +58,14 @@ describe("OpenAPI Swagger documentation, single POST login & dashboard pages", (
     }
   });
 
-  it("maps platform roles to available dashboards for single login response", () => {
-    const base = buildDashboardsForRoles([]);
-    expect(base.map((d) => d.role)).toEqual(["admin", "client", "freelancer"]);
+  it("maps platform and account roles to single authorized dashboards for login response", () => {
+    expect(buildDashboardsForRoles([], "CLIENT").map((d) => d.role)).toEqual(["client"]);
+    expect(buildDashboardsForRoles([], "FREELANCER").map((d) => d.role)).toEqual(["freelancer"]);
+    expect(buildDashboardsForRoles([], "ADMIN").map((d) => d.role)).toEqual(["admin"]);
 
-    const elevated = buildDashboardsForRoles(["ARBITER", "SETTLEMENT_SIGNER", "SUPER_ADMIN"]);
+    const elevated = buildDashboardsForRoles(["ARBITER", "SETTLEMENT_SIGNER", "SUPER_ADMIN"], "ADMIN");
     expect(elevated.map((d) => d.role)).toEqual([
       "admin",
-      "client",
-      "freelancer",
       "arbiter",
       "signer",
       "platform_admin",
