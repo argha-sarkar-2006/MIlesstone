@@ -1,6 +1,6 @@
 # MilestoneLock
 
-**Milestone escrow and dispute resolution for software agencies, started from one link in WhatsApp or LinkedIn.**
+**Milestone escrow and dispute resolution for software agencies and freelancers, started from one link in WhatsApp or LinkedIn.**
 Funds are locked before work begins. Evidence is hashed and kept private. Silent parties are handled by timers, and contested work goes through negotiation, AI-assisted review and an independent arbiter. **No single person or AI can both decide a disputed award and move the money.**
 
 Built at **DEV</>NEXUS** by **Team Dark Matter** · Blockchain & Cybersecurity track
@@ -40,12 +40,12 @@ No neutral party holds the money, acceptance criteria are vague, and there's no 
 
 ## How it works
 
-1. **Agree.** The organization creates an agreement with milestones, amounts, deadlines and **explicit acceptance criteria**.
-2. **Invite.** One invite link goes into the chat. The freelancer connects a wallet, can see the money is locked, and accepts.
+1. **Agree.** A creator (client or freelancer) drafts an escrow agreement with milestones, amounts, deadlines, and **explicit acceptance criteria** (plus optional per-escrow AI auto-resolution consent).
+2. **Invite.** One invite link goes into the chat. Both client and freelancer link their wallets (SIWE) and accept the terms.
 3. **Fund.** The client locks the full amount in the escrow contract before work starts.
-4. **Deliver.** Milestones run **one at a time**. The freelancer submits deliverables and evidence. Files stay private, and only their hash goes on-chain.
+4. **Deliver.** Milestones run **one at a time**. The freelancer submits deliverables and evidence. Files stay private, and only their hash/Merkle root goes on-chain.
 5. **Review.** The client approves, requests one revision, or disputes.
-6. **Resolve.** Disputes go through negotiation, then AI evidence assessment, then an independent arbiter and a separate settlement signer.
+6. **Resolve.** Disputes go through negotiation, then advisory AI evidence assessment, then an independent arbiter and a separate settlement signer.
 7. **Settle.** The payout is executed once, then verified and reconciled. Recipients withdraw their funds (pull payments).
 
 **Silence never wins:**
@@ -53,7 +53,7 @@ No neutral party holds the money, acceptance criteria are vague, and there's no 
 | Situation | What happens |
 |---|---|
 | 👻 **Freelancer ghosts** (no submission by deadline + grace period) | Anyone can call `claimRefund`, and every unreleased milestone goes back to the client. |
-| 👻 **Client ghosts** (no review by the review deadline) | The keeper runs the AI evidence check. If the objective-silence policy is met, `autoRelease` pays the freelancer. Otherwise the case goes to an arbiter. |
+| 👻 **Client ghosts** (no review by the review deadline) | The keeper runs the AI evidence check. If the objective-silence policy and per-escrow consent are met, `autoRelease` pays the freelancer. Otherwise the case goes to an arbiter. |
 | ✍️ **Client rejects** | First rejection: one revision with a fresh deadline. Second rejection: dispute. |
 
 Reminders go out at 50% of each window. The contract enforces only the hard deadlines.
@@ -64,12 +64,11 @@ Reminders go out at 50% of each window. The contract enforces only the hard dead
 
 ```mermaid
 flowchart TD
-    start([Start]) --> org[Organization Registration]
-    org --> project[Create Project]
-    project --> agreement[Create Agreement]
+    start([Start]) --> account[Sign In & Link Wallet via SIWE]
+    account --> agreement[Create Escrow Draft]
     agreement --> milestones[Define Milestones &<br/>Acceptance Criteria]
-    milestones --> invite[Invite Client & Freelancer]
-    invite --> accept[Parties Accept Agreement]
+    milestones --> invite[Invite Client / Freelancer]
+    invite --> accept[Parties Accept Terms &<br/>Escrow Agreement]
     accept --> fund[Client Funds Escrow]
     fund --> funded{Funding Confirmed?}
     funded -- No --> fund
@@ -105,7 +104,7 @@ flowchart TD
     classDef step fill:#4a1f35,stroke:#7a3456,color:#f6dce8,stroke-width:1px
     classDef decision fill:#2a1220,stroke:#7a3456,color:#f6dce8,stroke-dasharray:4 3
     classDef terminal fill:#5a2440,stroke:#9a4470,color:#ffffff
-    class org,project,agreement,milestones,invite,accept,fund,work,submit,review,release,revision,dispute,negotiate,ai,auto,assign,arbReview,ruling,signer,execute,verify step
+    class account,agreement,milestones,invite,accept,fund,work,submit,review,release,revision,dispute,negotiate,ai,auto,assign,arbReview,ruling,signer,execute,verify step
     class funded,approved,mutual,policy,valid decision
     class start,done terminal
 ```
@@ -114,18 +113,18 @@ flowchart TD
 
 | Workflow step | Where it happens | Contract call / record |
 |---|---|---|
-| Organization registration → invite | Backend (Postgres) | Off-chain `DRAFT` agreement, expiring invite token |
+| Account & wallet link → agreement & invite | Backend (Postgres) | Off-chain `DRAFT` escrow, expiring invite token (`ESCROW_CLIENT`, `ESCROW_FREELANCER`, `PLATFORM_ARBITER`) |
 | Parties accept agreement | Freelancer's wallet | `accept(id)` starts milestone 0's deadline |
 | Client funds escrow → funding confirmed? | Client's wallet + indexer | `createEscrow(...)` with `msg.value == sum`; confirmed by the `EscrowCreated` event |
-| Submit deliverables & evidence | Private storage + freelancer's wallet | SHA-256 per file, `submitProof(id, ref)`, `anchorEvidence(id, i, root)` |
+| Submit deliverables & evidence | Private storage + freelancer's wallet | Malware scan, SHA-256 per file, `submitProof(id, ref)`, `anchorEvidence(id, i, root)` |
 | Approved? (Yes / Revision / No) | Client's wallet | `approve(id)`; `reject(id, reason)`: 1st = revision, 2nd = dispute |
 | Negotiation & counter offers | Both wallets | `proposeOffer(id, freelancerAmount)` → `acceptOffer(id)` (counterparty only) |
-| AI evidence assessment | Worker (Claude API, advisory) | `recordAIReview(id, reportHash, eligible)`: hash only, no funds move |
-| Policy-authorized automatic resolution | Keeper (`AUTOMATION_ROLE`) | `autoRelease(id, true)`: only when every eligibility condition holds |
+| AI evidence assessment | AI worker (Claude API, advisory) | `recordAIReview(id, reportHash, eligible)`: hash only, no funds move |
+| Policy-authorized automatic resolution | Keeper (`AUTOMATION_ROLE`) | `autoRelease(id, true)`: only when every eligibility condition & consent holds |
 | Signed ruling → independent signer → valid? | Arbiter + signer wallets (EIP-712) | `resolveDispute(ruling, arbiterSig, signerSig)`: two different keys, nonce + deadline, executes once |
 | Execute → verify & reconcile | Contract + indexer | Credits recorded, then `withdraw()`; reconciliation checks `getMilestones` |
 
-> The contract opens a dispute on the client's **second** rejection (the first is always a revision) or when the AI check of a silent client's milestone fails. The freelancer can't open one on-chain yet.
+> The contract opens a dispute on the client's **second** rejection (the first is always a revision) or when the AI check of a silent client's milestone fails.
 
 ---
 
@@ -157,15 +156,14 @@ flowchart LR
 
 **AI auto-resolution** applies only to the narrow *objective client-silence* case. Every condition must hold:
 
-- the client is silent
-- the work was submitted
-- the criteria are structured
-- evidence integrity is verified
-- objective checks pass
-- there is no objection
-- there is no conflicting evidence
-- confidence ≥ 0.95
-- the milestone is within the value limit
+- global feature flag and per-escrow `autoResolveEnabled` consent are set
+- the client is silent past the review deadline with zero objections
+- the work was submitted and matches on-chain `proofCid`
+- all acceptance criteria are structured (`OBJECTIVE` with deterministic check method)
+- evidence integrity and recomputed Merkle root / manifest CID match
+- no conflicting evidence or prompt-injection suspicion is flagged
+- confidence ≥ 0.95 and `auto_resolution_eligible === true`
+- milestone value is within `maxAutoReleaseWei`
 
 It is off by default in production.
 
@@ -175,13 +173,13 @@ It is off by default in production.
 
 | Role | Responsibility | Cannot |
 |---|---|---|
-| Organization owner / admin | Projects, agreements, people | Override a disputed award or release funds freely |
+| Escrow creator | Drafts agreements, milestones, invites, and consent settings | Override a disputed award or release funds unilaterally |
 | Client | Fund, review, approve, revise, dispute | Alter evidence history or skip settlement authorization |
 | Freelancer | Accept, deliver, respond to revisions, withdraw | See a payout as complete before it is confirmed |
-| Independent arbiter | Review the frozen evidence and sign a ruling | Execute the settlement |
+| Independent arbiter | Review the frozen evidence snapshot and sign a ruling | Execute the settlement or arbitrate own escrows |
 | Settlement signer | Verify and authorize a valid ruling | Change the award on its merits |
-| Platform super admin | Operate and monitor the platform | Edit a ruling or authorize a settlement alone |
-| AI | Analyse evidence and return structured findings | Hold keys, sign, or authorize payouts |
+| Platform super admin | Manage platform role grants (2-person approval) and ops health | Edit a ruling or authorize a settlement alone |
+| AI | Analyse evidence and return structured JSON findings | Hold keys, talk to RPC/S3 write paths, sign, or authorize payouts |
 
 ---
 
@@ -189,21 +187,21 @@ It is off by default in production.
 
 ```mermaid
 flowchart TB
-    U[Role-based users<br/>Admin · Client · Freelancer · Arbiter · Signer] --> WEB[Next.js web app]
-    W[(Browser wallet<br/>wagmi · viem · RainbowKit)] -. user-signed txs .-> CONTRACT
-    WEB --> API[REST API /api/v1<br/>auth · RBAC · tenancy]
-    API --> DOM[Domain modules]
-    DOM --> DB[(PostgreSQL + Prisma<br/>tenant isolation)]
+    U[Role-based users<br/>Admin · Client · Freelancer · Arbiter · Signer] --> FE[React / Vite SPA<br/>frontend/]
+    W[(Browser wallet<br/>EIP-1193 / SIWE)] -. user-signed txs .-> CONTRACT
+    FE --> API[Next.js REST API /api/v1<br/>auth · RBAC · idempotency]
+    API --> DOM[Domain modules<br/>backend/src/modules]
+    DOM --> DB[(PostgreSQL + Prisma<br/>RLS participant isolation)]
     DOM --> OUTBOX[Transactional outbox]
     OUTBOX --> Q[Redis + BullMQ]
-    Q --> WK[Background worker]
-    DOM --> STORE[(Private S3 storage<br/>malware scan · SHA-256)]
-    WK --> AI[Claude AI review adapter]
-    WK --> NOTIFY[Notifications & deadlines]
+    Q --> WK[Core & AI workers<br/>backend/worker]
+    DOM --> STORE[(Private S3 / MinIO<br/>malware scan · SHA-256 · extract)]
+    WK --> AI[Claude AI review adapter<br/>isolated process]
+    WK --> NOTIFY[Notifications, webhooks & deadlines]
     WK --> CHAIN[Blockchain adapter<br/>relayer · event indexer]
     WK --> PAY[Payment adapter]
-    PAY --> PROVIDER[Licensed payment partner]
-    CHAIN --> RPC[Ethereum Sepolia RPC]
+    PAY --> PROVIDER[Licensed payment partner / Sepolia]
+    CHAIN --> RPC[Ethereum Sepolia / Local RPC]
     RPC --> CONTRACT[MilestoneEscrow contract]
 ```
 
@@ -211,13 +209,13 @@ flowchart TB
 |---|---|
 | Smart contract | Solidity ^0.8.24, Hardhat 2, OpenZeppelin 5 (`AccessControl`, `Pausable`, `ReentrancyGuard`, `EIP712`) |
 | Network | Hardhat local node for development, **Ethereum Sepolia** for the demo |
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, wagmi + viem + RainbowKit |
-| Backend | Modular monolith: Next.js API plus a separate worker process |
-| Data | PostgreSQL + Prisma, organization-scoped tenancy |
+| Frontend (`frontend/`) | Vite + React + TypeScript SPA with dedicated `/admin`, `/client`, and `/freelancer` role views |
+| Backend (`backend/`) | Modular monolith: Next.js 15 App Router API (`/api/v1`) + separate BullMQ core and AI worker processes |
+| Data | PostgreSQL + Prisma 6 with creator/participant Row-Level Security (`0002_rls`), append-only audit log (`0003_audit_append_only`), and invariant triggers (`0004_invariants`) |
 | Jobs | Redis + BullMQ fed by a transactional outbox (idempotent, retryable) |
-| Evidence | Private S3-compatible storage, malware scan, SHA-256, version history, frozen snapshots. Only hashes or Merkle roots go on-chain |
-| AI | Claude API: strict JSON findings with model and prompt versions recorded |
-| Payments | `SepoliaSettlementAdapter` for the MVP, `LicensedPaymentSettlementAdapter` for production |
+| Evidence | Private S3-compatible storage (MinIO locally), ClamAV/stub malware scan, isolated extraction worker, SHA-256, frozen Merkle snapshots |
+| AI | Claude API: strict JSON findings with model/prompt hashes and isolated boundaries (enforced by ESLint boundary rules) |
+| Payments | `SepoliaSettlementAdapter` for the MVP, `LicensedPaymentSettlementAdapter` stub for future fiat |
 
 ---
 
@@ -256,95 +254,138 @@ stateDiagram-v2
 **Security:**
 - Checks-effects-interactions with `nonReentrant` on every ETH path.
 - Custom errors, and an event for every state change.
+- Exact milestone balance conservation enforced in `_validateAllocation` (`freelancerAmount <= frozen && clientAmount == frozen - freelancerAmount`).
 - EIP-712 domain separation (chain ID + contract address), global nonces and deadlines.
-- Separation of duties between arbiter and signer.
+- Separation of duties between arbiter and settlement signer.
 - Disputed funds are frozen against ordinary release or refund.
-
-> 🚧 **Known gap:** `_validateAllocation` (the Tier 3 allocation check) is still a stub, so `resolveDispute` reverts until it is implemented. 36 of 46 tests pass; the 10 failing tests are all Tier 3.
 
 ---
 
 ## Project structure
 
-```
+```text
 MIlesstone/
 ├── README.md
 ├── CHANGELOG.md
 ├── CHANGELOG.json
 ├── CLAUDE.md           # working guide for AI-assisted development
-├── project.md          # full product & architecture spec (source of truth)
-├── backend-design.md   # backend architecture & API design
+├── change log.md       # contract change log with JSON records
+├── doc/                # specs, UI sitemap, design docs, migration guide
 ├── frontend/           # Vite React TypeScript role dashboards
 │   ├── src/
 │   ├── index.html
 │   ├── package.json
 │   └── vite.config.js
 ├── backend/            # Next.js API (/api/v1), Prisma/Postgres, BullMQ workers
-│   ├── prisma/
-│   ├── src/
-│   ├── worker/
-│   └── tests/
+│   ├── prisma/         # schema, migrations (0001_init..0004_invariants), seed
+│   ├── scripts/        # ABI generator, deployment registration, ops CLI
+│   ├── src/            # App Router routes, domain modules, shared infrastructure
+│   ├── worker/         # core and isolated AI worker processes
+│   └── tests/          # unit & integration tests
 └── web3/               # Hardhat project
     ├── contracts/      # MilestoneEscrow.sol (+ test-only mocks)
-    ├── test/           # lifecycle, ghosting & revision, 3 dispute tiers, security
+    ├── test/           # lifecycle, ghosting & revision, 3 dispute tiers, security (46 tests)
     ├── scripts/        # deploy.ts, onchain-test.ts, handover-admin.ts
     └── hardhat.config.ts
 ```
 
+---
+
 ## Getting started
 
-### Frontend dashboards
+### 1. Frontend dashboards (`frontend/`)
 
-The React SPA lives in `frontend/` and exposes a dedicated entry URL for each dashboard role:
+The React SPA exposes a dedicated entry URL for each dashboard role:
 
 - Admin: `/admin` (for example, `/admin/projects`)
 - Client: `/client` (for example, `/client/reviews`)
 - Freelancer: `/freelancer` (for example, `/freelancer/submissions`)
 
-Run `npm install` and `npm run dev` from `MIlesstone/frontend/`. Each URL opens a fixed role application; the dashboard has no role-switching panel. The frontend uses TypeScript throughout. Each dashboard page has its own route component under `frontend/src/roles/{admin,client,freelancer}/pages/<page>/page.tsx`; each role has its own `pages/pageData.ts`. Overview components live under `frontend/src/components/admin`, `client`, and `freelancer`; shared layout and presentation components live under `frontend/src/components/`.
+```bash
+cd frontend
+npm install
+npm run dev         # Vite dev server
+npm run typecheck   # TypeScript check
+npm run build       # Production bundle
+```
 
-The role page folders follow the dashboard sitemap while adapting its proposed Next.js route groups to this repository's Vite React SPA. Shared authentication and operational consoles are outside the three dashboard roles currently included. Pages use local demo records; action dialogs are previews and do not call a backend, payment provider, or smart contract.
+Each URL opens a fixed role application with no role-switching panel. Currently the dashboard pages run on local demo fixtures while API integration with `/api/v1` is wired up.
 
-`npm run typecheck` checks the TypeScript application code, and `npm run build` creates the production bundle. Dashboard records are currently local demo data; workflow buttons preview actions and do not execute payments or alter on-chain state.
+### 2. Backend API & workers (`backend/`)
+
+```bash
+cd backend
+cp .env.example .env
+npm install
+
+# Start local PostgreSQL, Redis, and MinIO
+docker compose up -d postgres redis minio
+
+# Generate Prisma client, apply migrations, and seed demo/ops defaults
+npm run db:generate
+npm run db:migrate
+npm run db:seed
+
+# Start API server and workers (separate terminals)
+npm run dev         # Next.js API on :3000
+npm run worker      # Core worker (outbox, deadlines, indexer, relayers, webhooks, evidence)
+npm run worker:ai   # Isolated AI review worker
+
+# Validation & tests
+npm run typecheck
+npm run lint
+npm test            # Vitest unit suite
+npm run build
+```
+
+### 3. Smart contracts (`web3/`)
 
 ```bash
 cd web3
 npm install
 npx hardhat compile
-npx hardhat test                                              # unit tests with time travel
+npx hardhat test                                              # 46 tests across lifecycle, silence, disputes & security
 
 # Local chain
 npx hardhat node                                              # terminal 1
 npx hardhat run scripts/deploy.ts --network localhost         # terminal 2
 npx hardhat run scripts/onchain-test.ts --network localhost   # 3 scenarios, prints tx hashes
 
-# Sepolia (fill web3/.env first)
+# Admin Safe handover & Sepolia
+npx hardhat run scripts/handover-admin.ts --network sepolia   # transfer & renounce admin/pauser roles to Safe
 npx hardhat run scripts/onchain-test.ts --network sepolia     # ~3 min, Etherscan links per tx
 ```
 
 ### Environment variables
 
-Copy `web3/.env.example` to `web3/.env`. **Never commit `.env`. Use a dedicated testnet wallet, never your main account.**
+Copy `web3/.env.example` to `web3/.env` and `backend/.env.example` to `backend/.env`. **Never commit `.env`. Use a dedicated testnet wallet, never your main account.**
 
-| Variable | Used for |
-|---|---|
-| `SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `ETHERSCAN_API_KEY` | Deploy and verify |
-| `ARBITER_ADDRESS`, `SETTLEMENT_SIGNER_ADDRESS` | Tier 3 keys (must be two different addresses) |
-| `AUTOMATION_ADDRESS` | Keeper / relayer (defaults to the deployer) |
-| `GRACE_PERIOD_SECONDS`, `NEGOTIATION_WINDOW_SECONDS` | Timers (use 60–120 s for live demos) |
-| Backend (planned): `DATABASE_URL`, `REDIS_URL`, S3 credentials, `ANTHROPIC_API_KEY` | API, worker, evidence, AI review |
+| Package | Variable | Used for |
+|---|---|---|
+| `web3` | `SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, `ETHERSCAN_API_KEY` | Deploy and verify |
+| `web3` | `ARBITER_ADDRESS`, `SETTLEMENT_SIGNER_ADDRESS` | Tier 3 keys (must be two different addresses) |
+| `web3` | `AUTOMATION_ADDRESS`, `EVIDENCE_ANCHOR_ADDRESS` | Explicit relayer role grants (no deployer fallback) |
+| `web3` | `GRACE_PERIOD_SECONDS`, `NEGOTIATION_WINDOW_SECONDS` | Timers (use 60–120 s for live demos) |
+| `backend` | `DATABASE_URL`, `DIRECT_DATABASE_URL`, `REDIS_URL` | Postgres (app/owner roles) + BullMQ queues |
+| `backend` | `AUTH_SECRET`, `API_KEY_PEPPER`, `WEBHOOK_SECRET_ENC_KEY` | Session auth, scoped API keys, webhook HMAC encryption |
+| `backend` | `CHAIN_ID`, `ESCROW_CONTRACT_ADDRESS`, `RPC_URL`, `AUTOMATION_RELAYER_KEY`, `EVIDENCE_ANCHOR_RELAYER_KEY` | Indexer & relayers (never set keys in `worker-ai`) |
+| `backend` | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Private MinIO/S3 evidence storage |
+| `backend` | `ANTHROPIC_API_KEY`, `AI_MODEL`, `AUTO_RESOLVE_ENABLED` | AI review (`worker-ai` only) & auto-release policy gates |
+
+---
 
 ## Roadmap
 
-- [x] **Contract:** `MilestoneEscrow.sol` with roles, three dispute tiers, EIP-712, pull withdrawals and pause
-- [x] **Tests:** ghosting paths, revision, negotiation, AI tier, arbitration, access control, reentrancy, conservation
-- [x] **Sepolia:** deployed, with the live scenario run verified on Etherscan
-- [ ] **Contract:** implement `_validateAllocation` to unblock Tier 3
-- [ ] **Backend foundation:** Postgres/Prisma, tenancy, auth, wallet linking
-- [ ] **Dispute engine:** outbox + BullMQ deadlines, evidence pipeline, event indexer
-- [ ] **AI review + arbitration:** Claude adapter, arbiter queue, signer authorization
-- [ ] **Dashboards:** org admin, client, freelancer, arbiter and signer consoles
-- [ ] **Demo rehearsal** from a fresh deployment
+- [x] **Contract:** `MilestoneEscrow.sol` with roles, three dispute tiers, EIP-712, pull withdrawals, pause, and `_validateAllocation` balance conservation (46/46 tests passing)
+- [x] **Sepolia:** deployed (`0xb68B276D9bCCa40BFb7045Ba520dB2651CC9AD59`), with live scenario script and Safe handover script
+- [x] **Backend foundation:** Postgres/Prisma migrations, creator/participant RLS policies, SIWE auth, wallet linking, API keys, platform role grants
+- [x] **Dispute engine:** transactional outbox + BullMQ deadlines, evidence quarantine/scanning/extraction/Merkle snapshots, chain event indexer & relayers
+- [x] **AI review + arbitration:** isolated Claude adapter, deterministic auto-release eligibility engine, arbiter assignment, settlement signer authorization
+- [x] **Frontend workspace:** Vite React TypeScript role dashboards organized under `frontend/`
+- [ ] **Frontend-backend integration:** connect React role dashboards, arbiter, and signer views to live `/api/v1` endpoints and wallet flows
+- [ ] **Demo rehearsal** from a fresh local/Sepolia deployment
+
+---
 
 ## Demo script
 
@@ -355,22 +396,25 @@ Copy `web3/.env.example` to `web3/.env`. **Never commit `.env`. Use a dedicated 
 5. Next milestone: the client rejects twice. The dispute settles by mutual offer, or goes on to AI review and a dual-signed arbiter ruling.
 6. Last milestone: the freelancer goes silent, and `claimRefund` returns the remaining funds to the client.
 
+---
+
 ## Scope
 
 **In the MVP:**
-- Organizations and roles
-- Agreements with structured milestones
+- User sessions, SIWE wallet linking, and escrow-scoped client/freelancer roles
+- Agreements with structured milestones and acceptance criteria
 - Sepolia funding
 - Submissions, revisions and disputes
-- Private hashed evidence
+- Private hashed & scanned evidence
 - Negotiation
-- AI structured findings
-- Independent arbiter + separate signer
+- AI structured findings (advisory) and opt-in objective-silence auto-release
+- Independent arbiter + separate settlement signer
 - Pull withdrawals
-- Audit log
-- Notifications
+- Append-only audit log
+- Notifications & webhooks
 
 **Not in the MVP:**
+- Organizations and multi-tenant org billing (`/orgs/**`)
 - Production custody or fiat settlement
 - Stablecoins
 - External arbitration (evidence export only)
@@ -381,6 +425,8 @@ Copy `web3/.env.example` to `web3/.env`. **Never commit `.env`. Use a dedicated 
 - White-label
 - International payments
 - Mainnet
+
+---
 
 ## Team
 
