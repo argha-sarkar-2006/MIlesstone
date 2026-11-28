@@ -29,6 +29,16 @@ const chainSharedSchema = z.object({
     .string()
     .regex(/^0x[0-9a-fA-F]{40}$/)
     .default("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
+  // Split deployment: DisputeResolver (EIP-712 verifyingContract) and EvidenceRegistry.
+  // Empty values (as in .env.example) count as unset.
+  DISPUTE_RESOLVER_ADDRESS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional()
+  ),
+  EVIDENCE_REGISTRY_ADDRESS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional()
+  ),
   RULING_TTL_SECONDS: z.coerce.number().int().positive().default(1800),
   MIN_SIGNER_WINDOW_SECONDS: z.coerce.number().int().positive().default(600),
   APPEALS_ENABLED: boolStr.default("false"),

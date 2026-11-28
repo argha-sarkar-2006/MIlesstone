@@ -60,6 +60,7 @@ const ERROR_TO_RELAY_CLASS: Record<string, RelayRevertClass> = {
   SignerNotAuthorized: "invalid_instruction",
   SameSigner: "invalid_instruction",
   RulingMismatch: "invalid_instruction",
+  InvalidMilestone: "invalid_instruction", // EvidenceRegistry.anchorEvidence: milestone/escrow does not exist
 };
 
 export function extractContractErrorName(err: unknown): string | null {

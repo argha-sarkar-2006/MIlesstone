@@ -1468,22 +1468,24 @@ model ProviderReconciliation {
 // ───────────────────────────── Blockchain (global) ─────────────────────────────
 
 model ContractDeployment {
-  id                   String    @id @default(uuid()) @db.Uuid
-  chainId              Int       @map("chain_id")
-  address              String    @db.VarChar(42)
-  deployBlock          BigInt    @map("deploy_block") // indexer start block (ESCROW_DEPLOY_BLOCK for the default deployment)
-  deployTxHash         String?   @map("deploy_tx_hash") @db.Char(66)
-  abiVersion           String    @map("abi_version") // "0.1.0"
-  eip712Name           String    @default("MilestoneLock") @map("eip712_name")
-  eip712Version        String    @default("1") @map("eip712_version")
-  gracePeriodSec       Int       @map("grace_period_sec") // read from gracePeriod() at boot
-  negotiationWindowSec Int       @map("negotiation_window_sec") // read from negotiationWindow() at boot
-  acceptsNewEscrows    Boolean   @default(true) @map("accepts_new_escrows") // false after a redeploy; old escrows keep running here
-  pausedAt             DateTime? @map("paused_at") // from Paused
-  unpausedAt           DateTime? @map("unpaused_at") // from Unpaused; autoRelease held for PAUSE_GRACE_SECONDS after it
-  knownIssues          String[]  @map("known_issues") // e.g. ["RESOLVE_DISPUTE_ALWAYS_REVERTS"] on 0xb68B…
-  createdAt            DateTime  @default(now()) @map("created_at")
-  updatedAt            DateTime  @updatedAt @map("updated_at")
+  id                      String    @id @default(uuid()) @db.Uuid
+  chainId                 Int       @map("chain_id")
+  address                 String    @db.VarChar(42) // MilestoneEscrow vault
+  disputeResolverAddress  String?   @map("dispute_resolver_address") @db.VarChar(42) // DisputeResolver: disputes, offers, AI review, resolveDispute; EIP-712 verifyingContract
+  evidenceRegistryAddress String?   @map("evidence_registry_address") @db.VarChar(42) // EvidenceRegistry: anchorEvidence / evidenceRoots
+  deployBlock             BigInt    @map("deploy_block") // indexer start block (ESCROW_DEPLOY_BLOCK for the default deployment)
+  deployTxHash            String?   @map("deploy_tx_hash") @db.Char(66)
+  abiVersion              String    @map("abi_version") // "0.1.0"
+  eip712Name              String    @default("MilestoneLock") @map("eip712_name")
+  eip712Version           String    @default("1") @map("eip712_version")
+  gracePeriodSec          Int       @map("grace_period_sec") // read from gracePeriod() at boot
+  negotiationWindowSec    Int       @map("negotiation_window_sec") // read from negotiationWindow() at boot
+  acceptsNewEscrows       Boolean   @default(true) @map("accepts_new_escrows") // false after a redeploy; old escrows keep running here
+  pausedAt                DateTime? @map("paused_at") // from Paused
+  unpausedAt              DateTime? @map("unpaused_at") // from Unpaused; autoRelease held for PAUSE_GRACE_SECONDS after it
+  knownIssues             String[]  @map("known_issues") // e.g. ["RESOLVE_DISPUTE_ALWAYS_REVERTS"] on 0xb68B…
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
 
   cursor            ChainCursor?
   escrows           Escrow[]

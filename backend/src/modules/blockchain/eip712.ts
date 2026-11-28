@@ -6,6 +6,11 @@ import {
   type Hex,
 } from "viem";
 
+/**
+ * EIP-712 domain ("MilestoneLock", "1"). `dep.address` is the verifyingContract, which is the
+ * DisputeResolver (not the vault) since the 3-contract split. Build the argument with
+ * `eip712Target(dep)` from ./deployments.
+ */
 export const milestoneLockDomain = (dep: { chainId: number; address: Address }) =>
   ({
     name: "MilestoneLock",

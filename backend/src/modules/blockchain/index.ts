@@ -5,6 +5,11 @@ export {
   listAllDeployments,
   isDr1Deployment,
   DR1_ISSUE,
+  vaultAddress,
+  resolverAddress,
+  registryAddress,
+  eip712Target,
+  deploymentAddresses,
 } from "./deployments";
 export {
   milestoneLockDomain,
@@ -27,14 +32,22 @@ export {
   readCredits,
   readUsedNonce,
   readRulingDigestOnChain,
+  readDispute,
+  readResolverPaused,
   EscrowStatusOn,
   MilestoneStatusOn,
   DisputeTierOn,
   ResolutionTypeOn,
 } from "./reads";
-export type { EscrowSnapshot } from "./reads";
-export { ROLE_HASHES, roleNameFromHash, hasOnchainRole } from "./roles";
-export type { OnchainRoleKey } from "./roles";
+export type { EscrowSnapshot, OnChainDispute } from "./reads";
+export {
+  ROLE_HASHES,
+  roleNameFromHash,
+  hasOnchainRole,
+  hasDeploymentRole,
+  roleContractAddress,
+} from "./roles";
+export type { OnchainRoleKey, RoleContract } from "./roles";
 export { prepareUserTx, submitUserTx, abandonUserTx, getIntentStatus } from "./intents";
 export type { PreparedTxResponse } from "./intents";
 export { pollDeployment, pollAllDeployments } from "./indexer";
