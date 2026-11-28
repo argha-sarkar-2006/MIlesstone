@@ -28,6 +28,24 @@ export type RouteOptions<TInput extends z.ZodTypeAny | undefined = undefined> = 
   templatePath?: string;
 };
 
+type CookieEntry =
+  | {
+      kind: "set";
+      name: string;
+      value: string;
+      options?: { httpOnly?: boolean; sameSite?: "lax" | "strict" | "none"; secure?: boolean; path?: string; maxAge?: number; expires?: Date };
+    }
+  | { kind: "delete"; name: string; path?: string };
+
+export type RouteCookieJar = {
+  set: (
+    name: string,
+    value: string,
+    options?: { httpOnly?: boolean; sameSite?: "lax" | "strict" | "none"; secure?: boolean; path?: string; maxAge?: number; expires?: Date }
+  ) => void;
+  delete: (name: string, path?: string) => void;
+};
+
 type RouteContext = {
   params: Promise<Record<string, string>>;
 };
@@ -172,11 +190,21 @@ export function route<TInput extends z.ZodTypeAny | undefined = undefined>(
     input: TInput extends z.ZodTypeAny ? z.infer<TInput> : undefined;
     params: Record<string, string>;
     req: NextRequest;
+    resCookies: RouteCookieJar;
   }) => Promise<unknown>
 ) {
   return async (req: NextRequest, routeCtx: RouteContext) => {
     const requestId = resolveRequestId(req.headers.get("x-request-id"));
     let idempotencyRecordId: string | null = null;
+    const cookieOps: CookieEntry[] = [];
+    const resCookies: RouteCookieJar = {
+      set: (name, value, cookieOpts) => {
+        cookieOps.push({ kind: "set", name, value, options: cookieOpts });
+      },
+      delete: (name, path) => {
+        cookieOps.push({ kind: "delete", name, path });
+      },
+    };
 
     try {
       const params = routeCtx?.params ? await routeCtx.params : {};
@@ -277,6 +305,7 @@ export function route<TInput extends z.ZodTypeAny | undefined = undefined>(
           input: parsedInput as never,
           params,
           req,
+          resCookies,
         });
         const status = options.status ?? 200;
         if (idempotencyRecordId) {
@@ -291,20 +320,26 @@ export function route<TInput extends z.ZodTypeAny | undefined = undefined>(
 
       const status = options.status ?? 200;
       const paginated = result as { items?: unknown; nextCursor?: string | null } | null;
-      if (
+      const response =
         paginated &&
         typeof paginated === "object" &&
         "nextCursor" in paginated &&
         "items" in paginated
-      ) {
-        return okResponse(
-          paginated.items,
-          { requestId, nextCursor: paginated.nextCursor ?? null },
-          status
-        );
-      }
+          ? okResponse(
+              paginated.items,
+              { requestId, nextCursor: paginated.nextCursor ?? null },
+              status
+            )
+          : okResponse(result, { requestId }, status);
 
-      return okResponse(result, { requestId }, status);
+      for (const op of cookieOps) {
+        if (op.kind === "set") {
+          response.cookies.set(op.name, op.value, op.options);
+        } else {
+          response.cookies.set(op.name, "", { path: op.path ?? "/", maxAge: 0 });
+        }
+      }
+      return response;
     } catch (err) {
       if (err instanceof ApiError) {
         if (idempotencyRecordId) {

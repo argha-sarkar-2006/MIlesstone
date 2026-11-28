@@ -3,6 +3,27 @@
   "entries": [
     {
       "date": "2026-11-28",
+      "title": "Swagger OpenAPI documentation, single versioned POST login & dashboard page APIs",
+      "type": "backend",
+      "added": [
+        "OpenAPI 3.0.3 specification at GET /api/v1/openapi.json and interactive Swagger UI at /docs (/api/v1/docs) with bundled swagger-ui-dist assets.",
+        "Single unified versioned login flow: POST /api/v1/auth/login (siwe, token, and DEMO_MODE-gated demo), POST /api/v1/auth/challenge, POST /api/v1/auth/logout, and GET /api/v1/auth/session.",
+        "Dashboard index, overview, and per-page endpoints (/api/v1/dashboard, /api/v1/dashboard/{role}/overview, /api/v1/dashboard/{role}/pages/{page}) covering all admin, client, and freelancer dashboard pages.",
+        "Unit tests verifying OpenAPI route coverage for every route under backend/src/app/api/v1/ and role dashboard mappings."
+      ],
+      "changed": [
+        "Extended backend/src/shared/http/route.ts with resCookies for HTTP-only session cookie management on /api/v1/auth/login and /api/v1/auth/logout.",
+        "Updated README.md with Swagger UI, versioned auth, and dashboard endpoint references."
+      ],
+      "validation": {
+        "backendTypecheck": "passed",
+        "backendLint": "passed",
+        "backendUnitTests": "20 passed across 6 files",
+        "backendBuild": "passed"
+      }
+    },
+    {
+      "date": "2026-11-28",
       "title": "Backend service, MVP scoping, Tier 3 contract fix, and frontend folder cleanup",
       "type": "fullstack",
       "added": [

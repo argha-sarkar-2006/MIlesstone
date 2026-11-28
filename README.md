@@ -15,6 +15,11 @@ Built at **DEV</>NEXUS** by **Team Dark Matter** · Blockchain & Cybersecurity t
 | `DisputeResolver` | [`0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9`](https://sepolia.etherscan.io/address/0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9) |
 | `EvidenceRegistry` | [`0x4EE921e1005C309Df681E667CFc03F302629dbFb`](https://sepolia.etherscan.io/address/0x4EE921e1005C309Df681E667CFc03F302629dbFb) |
 
+**Backend API Documentation (Swagger / OpenAPI 3.0.3):**
+- **Swagger UI:** [`http://localhost:3000/docs`](http://localhost:3000/docs) (redirect alias: [`http://localhost:3000/api/v1/docs`](http://localhost:3000/api/v1/docs))
+- **OpenAPI Spec JSON:** [`http://localhost:3000/api/v1/openapi.json`](http://localhost:3000/api/v1/openapi.json)
+- **Single Versioned Login (`POST`):** `POST http://localhost:3000/api/v1/auth/login`
+
 ---
 
 ## Contents
@@ -402,7 +407,7 @@ npm run db:migrate
 npm run db:seed
 
 # Start API server and workers (separate terminals)
-npm run dev         # Next.js API on :3000
+npm run dev         # Next.js API on :3000 (Swagger UI at /docs, OpenAPI at /api/v1/openapi.json)
 npm run worker      # Core worker (outbox, deadlines, indexer, relayers, webhooks, evidence)
 npm run worker:ai   # Isolated AI review worker
 
@@ -412,6 +417,13 @@ npm run lint
 npm test            # Vitest unit suite
 npm run build
 ```
+
+#### API Documentation & Authentication (`/api/v1`)
+
+- **Swagger UI:** [`http://localhost:3000/docs`](http://localhost:3000/docs) (alias: [`http://localhost:3000/api/v1/docs`](http://localhost:3000/api/v1/docs))
+- **OpenAPI 3.0.3 JSON:** [`http://localhost:3000/api/v1/openapi.json`](http://localhost:3000/api/v1/openapi.json)
+- **Single versioned login (`POST`):** `POST http://localhost:3000/api/v1/auth/login` (supports `siwe`, `token`, and dev `demo`), `POST /api/v1/auth/challenge`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/session`
+- **Dashboards & pages:** `GET /api/v1/dashboard`, `GET /api/v1/dashboard/{role}/overview`, and `GET /api/v1/dashboard/{role}/pages/{page}` for every `admin`, `client`, and `freelancer` page
 
 ### 3. Smart contracts (`web3/`)
 

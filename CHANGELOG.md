@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-28 — Swagger OpenAPI documentation, single versioned POST login & dashboard page APIs
+
+### Added
+
+- Interactive **Swagger UI** served at `/docs` (with `/api/v1/docs` redirect and bundled assets in `backend/public/swagger-ui/`) and **OpenAPI 3.0.3** spec at `GET /api/v1/openapi.json` (`backend/src/modules/openapi/`).
+- **Single unified versioned login** under `/api/v1/auth/`:
+  - `POST /api/v1/auth/login` (`siwe`, `token`, and `DEMO_MODE`-gated `demo` providers) issuing HTTP-only session cookies and returning role-based dashboard access (`availableDashboards`).
+  - `POST /api/v1/auth/challenge` (Redis-backed SIWE login nonce + EIP-4361 message), `POST /api/v1/auth/logout`, and `GET /api/v1/auth/session`.
+- **Dashboard & per-page APIs** under `backend/src/modules/dashboard/`:
+  - `GET /api/v1/dashboard`, `GET /api/v1/dashboard/{role}/overview`, and `GET /api/v1/dashboard/{role}/pages/{page}` covering every `admin` (14 pages), `client` (12 pages), and `freelancer` (13 pages) route, all documented individually in Swagger UI alongside every `/api/v1/*` domain endpoint.
+- Unit test suite (`backend/tests/unit/openapi-and-dashboard.test.ts`) verifying 100% OpenAPI route coverage across `backend/src/app/api/v1/` and dashboard role mappings.
+
+### Changed
+
+- Extended `backend/src/shared/http/route.ts` with `resCookies` so versioned auth handlers can set/clear session cookies while returning the standard response envelope.
+- Updated `backend/src/app/page.tsx` with direct links to `/docs`, `/api/v1/openapi.json`, and `/api/v1/health`.
+
+### Validation
+
+- `backend/`: `npm run typecheck`, `npm run lint`, `npm test` (6 files, 20 tests), and `npm run build` — passed.
+
 ## 2026-11-28 — Backend service, MVP scoping, Tier 3 contract fix, and frontend folder cleanup
 
 ### Added

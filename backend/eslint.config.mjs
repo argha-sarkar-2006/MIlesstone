@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: [".next/**", "node_modules/**", "src/generated/**", "next-env.d.ts"],
+    ignores: [".next/**", "node_modules/**", "src/generated/**", "next-env.d.ts", "public/swagger-ui/**"],
   },
   ...tseslint.configs.recommended,
   {

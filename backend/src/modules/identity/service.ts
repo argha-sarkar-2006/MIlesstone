@@ -1,6 +1,7 @@
 import { getAddress } from "viem";
 import type { Ctx, Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
+import { buildDashboardsForRoles } from "./login";
 
 export async function getMe(ctx: Ctx, tx: Tx) {
   if (ctx.actor.type !== "USER") {
@@ -32,6 +33,7 @@ export async function getMe(ctx: Ctx, tx: Tx) {
       chainId: w.chainId,
       verifiedAt: w.verifiedAt.toISOString(),
     })),
+    availableDashboards: buildDashboardsForRoles(user.platformRoleGrants.map((g) => g.role)),
   };
 }
 
