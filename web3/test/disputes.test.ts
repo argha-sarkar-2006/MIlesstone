@@ -13,29 +13,29 @@ describe("Disputes: three tiers", () => {
     it("offer, counteroffer, then acceptance settles as a mutual split and starts the next milestone", async () => {
       const f = await loadFixture(activeEscrow);
       await openNegotiation(f);
-      const { escrow, client, freelancer, id } = f;
+      const { escrow, resolver, client, freelancer, id } = f;
       const seventy = (M0 * 70n) / 100n;
       const fifty = M0 / 2n;
 
-      await escrow.connect(freelancer).proposeOffer(id, seventy);
-      await expect(escrow.connect(freelancer).acceptOffer(id)).to.be.revertedWithCustomError(escrow, "CannotAcceptOwnOffer");
-      await escrow.connect(client).proposeOffer(id, fifty); // counteroffer replaces the standing offer
-      await expect(escrow.connect(client).acceptOffer(id)).to.be.revertedWithCustomError(escrow, "CannotAcceptOwnOffer");
-      await expect(escrow.connect(freelancer).acceptOffer(id))
-        .to.emit(escrow, "DisputeSettled").withArgs(id, 0, Resolution.MutualSettlement, fifty, M0 - fifty, ethers.ZeroHash);
+      await resolver.connect(freelancer).proposeOffer(id, seventy);
+      await expect(resolver.connect(freelancer).acceptOffer(id)).to.be.revertedWithCustomError(resolver, "CannotAcceptOwnOffer");
+      await resolver.connect(client).proposeOffer(id, fifty); // counteroffer replaces the standing offer
+      await expect(resolver.connect(client).acceptOffer(id)).to.be.revertedWithCustomError(resolver, "CannotAcceptOwnOffer");
+      await expect(resolver.connect(freelancer).acceptOffer(id))
+        .to.emit(resolver, "DisputeSettled").withArgs(id, 0, Resolution.MutualSettlement, fifty, M0 - fifty, ethers.ZeroHash);
 
       expect(await escrow.credits(freelancer.address)).to.equal(fifty);
       expect(await escrow.credits(client.address)).to.equal(M0 - fifty);
       expect((await escrow.getMilestone(id, 0)).status).to.equal(MStatus.Released);
-      expect((await escrow.disputes(id, 0)).tier).to.equal(Tier.Settled);
+      expect((await resolver.disputes(id, 0)).tier).to.equal(Tier.Settled);
       expect((await escrow.escrows(id)).current).to.equal(1n);
     });
 
     it("a 100% client split marks the milestone Refunded", async () => {
       const f = await loadFixture(activeEscrow);
       await openNegotiation(f);
-      await f.escrow.connect(f.freelancer).proposeOffer(f.id, 0);
-      await f.escrow.connect(f.client).acceptOffer(f.id);
+      await f.resolver.connect(f.freelancer).proposeOffer(f.id, 0);
+      await f.resolver.connect(f.client).acceptOffer(f.id);
       expect((await f.escrow.getMilestone(f.id, 0)).status).to.equal(MStatus.Refunded);
       expect(await f.escrow.credits(f.client.address)).to.equal(M0);
     });
@@ -43,20 +43,20 @@ describe("Disputes: three tiers", () => {
     it("rejects an offer above the frozen balance, from strangers, and accepting with no offer", async () => {
       const f = await loadFixture(activeEscrow);
       await openNegotiation(f);
-      const { escrow, client, stranger, id } = f;
-      await expect(escrow.connect(client).proposeOffer(id, M0 + 1n)).to.be.revertedWithCustomError(escrow, "OfferTooHigh");
-      await expect(escrow.connect(stranger).proposeOffer(id, 1n)).to.be.revertedWithCustomError(escrow, "NotParty");
-      await expect(escrow.connect(client).acceptOffer(id)).to.be.revertedWithCustomError(escrow, "NoOffer");
+      const { escrow, resolver, client, stranger, id } = f;
+      await expect(resolver.connect(client).proposeOffer(id, M0 + 1n)).to.be.revertedWithCustomError(resolver, "OfferTooHigh");
+      await expect(resolver.connect(stranger).proposeOffer(id, 1n)).to.be.revertedWithCustomError(resolver, "NotParty");
+      await expect(resolver.connect(client).acceptOffer(id)).to.be.revertedWithCustomError(resolver, "NoOffer");
     });
 
     it("expiry never awards funds: offers are closed and nothing is credited", async () => {
       const f = await loadFixture(activeEscrow);
       await openNegotiation(f);
-      const { escrow, client, freelancer, id } = f;
-      await escrow.connect(freelancer).proposeOffer(id, M0);
+      const { escrow, resolver, client, freelancer, id } = f;
+      await resolver.connect(freelancer).proposeOffer(id, M0);
       await time.increase(NEGOTIATION + 1);
-      await expect(escrow.connect(client).acceptOffer(id)).to.be.revertedWithCustomError(escrow, "NegotiationClosed");
-      await expect(escrow.connect(client).proposeOffer(id, 1n)).to.be.revertedWithCustomError(escrow, "NegotiationClosed");
+      await expect(resolver.connect(client).acceptOffer(id)).to.be.revertedWithCustomError(resolver, "NegotiationClosed");
+      await expect(resolver.connect(client).proposeOffer(id, 1n)).to.be.revertedWithCustomError(resolver, "NegotiationClosed");
       expect(await escrow.credits(freelancer.address)).to.equal(0n);
       expect(await escrow.credits(client.address)).to.equal(0n);
     });
@@ -74,23 +74,23 @@ describe("Disputes: three tiers", () => {
     it("only after negotiation expiry, only automation, moves no money, advances to the arbiter queue", async () => {
       const f = await loadFixture(activeEscrow);
       await openNegotiation(f);
-      const { escrow, automation, stranger, id } = f;
+      const { escrow, resolver, automation, stranger, id } = f;
       const report = ethers.id("ai-report");
-      await expect(escrow.connect(automation).recordAIReview(id, report, true)).to.be.revertedWithCustomError(escrow, "NegotiationOpen");
+      await expect(resolver.connect(automation).recordAIReview(id, report, true)).to.be.revertedWithCustomError(resolver, "NegotiationOpen");
       await time.increase(NEGOTIATION + 1);
-      await expect(escrow.connect(stranger).recordAIReview(id, report, true)).to.be.revertedWithCustomError(escrow, "AccessControlUnauthorizedAccount");
-      await expect(escrow.connect(automation).recordAIReview(id, report, true)).to.emit(escrow, "AIReviewRecorded").withArgs(id, 0, report, true);
-      const d = await escrow.disputes(id, 0);
+      await expect(resolver.connect(stranger).recordAIReview(id, report, true)).to.be.revertedWithCustomError(resolver, "AccessControlUnauthorizedAccount");
+      await expect(resolver.connect(automation).recordAIReview(id, report, true)).to.emit(resolver, "AIReviewRecorded").withArgs(id, 0, report, true);
+      const d = await resolver.disputes(id, 0);
       expect(d.tier).to.equal(Tier.Arbitration);
       expect(d.aiReportHash).to.equal(report);
       expect(await escrow.credits(f.freelancer.address)).to.equal(0n);
-      await expect(escrow.connect(automation).recordAIReview(id, report, true)).to.be.revertedWithCustomError(escrow, "WrongTier");
+      await expect(resolver.connect(automation).recordAIReview(id, report, true)).to.be.revertedWithCustomError(resolver, "WrongTier");
     });
 
     it("offers can no longer be accepted once the case reached Tier 3", async () => {
       const f = await loadFixture(activeEscrow);
       await toArbitration(f);
-      await expect(f.escrow.connect(f.client).proposeOffer(f.id, 1n)).to.be.revertedWithCustomError(f.escrow, "WrongTier");
+      await expect(f.resolver.connect(f.client).proposeOffer(f.id, 1n)).to.be.revertedWithCustomError(f.resolver, "WrongTier");
     });
   });
 
@@ -103,15 +103,15 @@ describe("Disputes: three tiers", () => {
 
     it("settles a partial split with both signatures, records the ruling hash, credits both sides", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer, freelancer, client, id } = f;
+      const { escrow, resolver, arbiter, signer, freelancer, client, id } = f;
       const r = await makeRuling();
-      const aSig = await signRuling(escrow, arbiter, r);
-      const sSig = await signAuthorization(escrow, signer, r);
-      await expect(escrow.resolveDispute(r, aSig, sSig))
-        .to.emit(escrow, "DisputeSettled").withArgs(id, 0, Resolution.HumanArbitration, r.freelancerAmount, r.clientAmount, r.rulingHash);
+      const aSig = await signRuling(resolver, arbiter, r);
+      const sSig = await signAuthorization(resolver, signer, r);
+      await expect(resolver.resolveDispute(r, aSig, sSig))
+        .to.emit(resolver, "DisputeSettled").withArgs(id, 0, Resolution.HumanArbitration, r.freelancerAmount, r.clientAmount, r.rulingHash);
       expect(await escrow.credits(freelancer.address)).to.equal(r.freelancerAmount);
       expect(await escrow.credits(client.address)).to.equal(r.clientAmount);
-      const d = await escrow.disputes(id, 0);
+      const d = await resolver.disputes(id, 0);
       expect(d.tier).to.equal(Tier.Settled);
       expect(d.rulingHash).to.equal(r.rulingHash);
       expect(d.resolution).to.equal(Resolution.HumanArbitration);
@@ -120,115 +120,115 @@ describe("Disputes: three tiers", () => {
 
     it("a settlement executes only once (replay, even with a fresh nonce, fails)", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       const r = await makeRuling();
-      const aSig = await signRuling(escrow, arbiter, r);
-      const sSig = await signAuthorization(escrow, signer, r);
-      await escrow.resolveDispute(r, aSig, sSig);
-      await expect(escrow.resolveDispute(r, aSig, sSig)).to.be.reverted;
+      const aSig = await signRuling(resolver, arbiter, r);
+      const sSig = await signAuthorization(resolver, signer, r);
+      await resolver.resolveDispute(r, aSig, sSig);
+      await expect(resolver.resolveDispute(r, aSig, sSig)).to.be.reverted;
     });
 
     it("reused nonce on another dispute is rejected", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer, client, freelancer, automation } = f;
+      const { escrow, resolver, arbiter, signer, client, freelancer, automation } = f;
       const r = await makeRuling();
-      await escrow.resolveDispute(r, await signRuling(escrow, arbiter, r), await signAuthorization(escrow, signer, r));
+      await resolver.resolveDispute(r, await signRuling(resolver, arbiter, r), await signAuthorization(resolver, signer, r));
       // milestone 1 now active: drive it to arbitration too
       await escrow.connect(freelancer).submitProof(0, "p");
       await escrow.connect(client).reject(0, "a");
       await escrow.connect(freelancer).submitProof(0, "p");
       await escrow.connect(client).reject(0, "b");
       await time.increase(NEGOTIATION + 1);
-      await escrow.connect(automation).recordAIReview(0, ethers.id("r2"), false);
+      await resolver.connect(automation).recordAIReview(0, ethers.id("r2"), false);
       const r2 = await makeRuling({ milestoneId: 1n, freelancerAmount: 1n, clientAmount: AMOUNTS[1] - 1n, nonce: r.nonce });
-      await expect(escrow.resolveDispute(r2, await signRuling(escrow, arbiter, r2), await signAuthorization(escrow, signer, r2)))
-        .to.be.revertedWithCustomError(escrow, "NonceUsed");
+      await expect(resolver.resolveDispute(r2, await signRuling(resolver, arbiter, r2), await signAuthorization(resolver, signer, r2)))
+        .to.be.revertedWithCustomError(resolver, "NonceUsed");
     });
 
     it("rejects an allocation that does not equal the frozen balance", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       for (const [fa, ca] of [[M0, 1n], [M0 / 2n, M0 / 2n - 1n], [0n, 0n], [ethers.MaxUint256, 2n]] as const) {
         const r = await makeRuling({ freelancerAmount: fa, clientAmount: ca });
-        await expect(escrow.resolveDispute(r, await signRuling(escrow, arbiter, r), await signAuthorization(escrow, signer, r)))
-          .to.be.revertedWithCustomError(escrow, "AllocationMismatch");
+        await expect(resolver.resolveDispute(r, await signRuling(resolver, arbiter, r), await signAuthorization(resolver, signer, r)))
+          .to.be.revertedWithCustomError(resolver, "AllocationMismatch");
       }
     });
 
     it("rejects an expired ruling", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       const r = await makeRuling({ deadline: BigInt(await time.latest()) - 1n });
-      await expect(escrow.resolveDispute(r, await signRuling(escrow, arbiter, r), await signAuthorization(escrow, signer, r)))
-        .to.be.revertedWithCustomError(escrow, "RulingExpired");
+      await expect(resolver.resolveDispute(r, await signRuling(resolver, arbiter, r), await signAuthorization(resolver, signer, r)))
+        .to.be.revertedWithCustomError(resolver, "RulingExpired");
     });
 
     it("rejects a ruling signed by someone without ARBITER_ROLE", async () => {
       const f = await ready();
-      const { escrow, stranger, signer } = f;
+      const { escrow, resolver, stranger, signer } = f;
       const r = await makeRuling();
-      await expect(escrow.resolveDispute(r, await signRuling(escrow, stranger, r), await signAuthorization(escrow, signer, r)))
-        .to.be.revertedWithCustomError(escrow, "SignerNotAuthorized");
+      await expect(resolver.resolveDispute(r, await signRuling(resolver, stranger, r), await signAuthorization(resolver, signer, r)))
+        .to.be.revertedWithCustomError(resolver, "SignerNotAuthorized");
     });
 
     it("rejects an authorization signed by someone without SETTLEMENT_SIGNER_ROLE", async () => {
       const f = await ready();
-      const { escrow, arbiter, stranger } = f;
+      const { escrow, resolver, arbiter, stranger } = f;
       const r = await makeRuling();
-      await expect(escrow.resolveDispute(r, await signRuling(escrow, arbiter, r), await signAuthorization(escrow, stranger, r)))
-        .to.be.revertedWithCustomError(escrow, "SignerNotAuthorized");
+      await expect(resolver.resolveDispute(r, await signRuling(resolver, arbiter, r), await signAuthorization(resolver, stranger, r)))
+        .to.be.revertedWithCustomError(resolver, "SignerNotAuthorized");
     });
 
     it("one key cannot be both arbiter and signer (separation of duties)", async () => {
       const f = await ready();
-      const { escrow, admin, arbiter } = f;
-      await escrow.grantRole(await escrow.SETTLEMENT_SIGNER_ROLE(), arbiter.address);
+      const { escrow, resolver, admin, arbiter } = f;
+      await resolver.grantRole(await resolver.SETTLEMENT_SIGNER_ROLE(), arbiter.address);
       const r = await makeRuling();
-      await expect(escrow.resolveDispute(r, await signRuling(escrow, arbiter, r), await signAuthorization(escrow, arbiter, r)))
-        .to.be.revertedWithCustomError(escrow, "SameSigner");
+      await expect(resolver.resolveDispute(r, await signRuling(resolver, arbiter, r), await signAuthorization(resolver, arbiter, r)))
+        .to.be.revertedWithCustomError(resolver, "SameSigner");
       void admin;
     });
 
     it("a tampered ruling (amounts changed after signing) is rejected", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       const r = await makeRuling();
-      const aSig = await signRuling(escrow, arbiter, r);
-      const sSig = await signAuthorization(escrow, signer, r);
+      const aSig = await signRuling(resolver, arbiter, r);
+      const sSig = await signAuthorization(resolver, signer, r);
       const tampered = { ...r, freelancerAmount: M0, clientAmount: 0n };
-      await expect(escrow.resolveDispute(tampered, aSig, sSig)).to.be.revertedWithCustomError(escrow, "SignerNotAuthorized");
+      await expect(resolver.resolveDispute(tampered, aSig, sSig)).to.be.revertedWithCustomError(resolver, "SignerNotAuthorized");
     });
 
     it("the arbiter signature alone is not an authorization (signer sig over a different ruling fails)", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       const r = await makeRuling();
       const other = await makeRuling({ nonce: 99n });
-      await expect(escrow.resolveDispute(r, await signRuling(escrow, arbiter, r), await signAuthorization(escrow, signer, other)))
-        .to.be.revertedWithCustomError(escrow, "SignerNotAuthorized");
+      await expect(resolver.resolveDispute(r, await signRuling(resolver, arbiter, r), await signAuthorization(resolver, signer, other)))
+        .to.be.revertedWithCustomError(resolver, "SignerNotAuthorized");
     });
 
     it("rejects garbage signatures, wrong milestone, wrong resolution type, and non-arbitration tier", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       const r = await makeRuling();
-      await expect(escrow.resolveDispute(r, "0x1234", "0x1234")).to.be.revertedWithCustomError(escrow, "InvalidSignature");
+      await expect(resolver.resolveDispute(r, "0x1234", "0x1234")).to.be.revertedWithCustomError(resolver, "InvalidSignature");
       const wrongM = await makeRuling({ milestoneId: 1n });
-      await expect(escrow.resolveDispute(wrongM, await signRuling(escrow, arbiter, wrongM), await signAuthorization(escrow, signer, wrongM)))
-        .to.be.revertedWithCustomError(escrow, "RulingMismatch");
+      await expect(resolver.resolveDispute(wrongM, await signRuling(resolver, arbiter, wrongM), await signAuthorization(resolver, signer, wrongM)))
+        .to.be.revertedWithCustomError(resolver, "RulingMismatch");
       const wrongT = await makeRuling({ resolutionType: Resolution.Refund });
-      await expect(escrow.resolveDispute(wrongT, await signRuling(escrow, arbiter, wrongT), await signAuthorization(escrow, signer, wrongT)))
-        .to.be.revertedWithCustomError(escrow, "WrongResolutionType");
+      await expect(resolver.resolveDispute(wrongT, await signRuling(resolver, arbiter, wrongT), await signAuthorization(resolver, signer, wrongT)))
+        .to.be.revertedWithCustomError(resolver, "WrongResolutionType");
 
       const g = await loadFixture(activeEscrow);
       await openNegotiation(g); // still Tier 1
-      await expect(g.escrow.resolveDispute(r, await signRuling(g.escrow, g.arbiter, r), await signAuthorization(g.escrow, g.signer, r)))
-        .to.be.revertedWithCustomError(g.escrow, "WrongTier");
+      await expect(g.resolver.resolveDispute(r, await signRuling(g.resolver, g.arbiter, r), await signAuthorization(g.resolver, g.signer, r)))
+        .to.be.revertedWithCustomError(g.resolver, "WrongTier");
     });
 
     it("signatures are bound to this chain/contract (a signature for another contract is invalid)", async () => {
       const f = await ready();
-      const { escrow, arbiter, signer } = f;
+      const { escrow, resolver, arbiter, signer } = f;
       const r = await makeRuling();
       const wrongDomain = { name: "MilestoneLock", version: "1", chainId: 31337, verifyingContract: ethers.Wallet.createRandom().address };
       const types = {
@@ -240,8 +240,8 @@ describe("Disputes: three tiers", () => {
         ],
       };
       const badSig = await arbiter.signTypedData(wrongDomain, types, r);
-      await expect(escrow.resolveDispute(r, badSig, await signAuthorization(escrow, signer, r)))
-        .to.be.revertedWithCustomError(escrow, "SignerNotAuthorized");
+      await expect(resolver.resolveDispute(r, badSig, await signAuthorization(resolver, signer, r)))
+        .to.be.revertedWithCustomError(resolver, "SignerNotAuthorized");
     });
   });
 });

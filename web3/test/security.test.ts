@@ -6,7 +6,7 @@ import { AMOUNTS, TOTAL, WORK, REVIEW, GRACE, MStatus, deployFixture, activeEscr
 describe("Access control, pause, evidence, reentrancy, conservation", () => {
   it("roles: only admin grants; only pauser pauses", async () => {
     const { escrow, stranger, admin } = await loadFixture(deployFixture);
-    await expect(escrow.connect(stranger).grantRole(await escrow.ARBITER_ROLE(), stranger.address)).to.be.revertedWithCustomError(escrow, "AccessControlUnauthorizedAccount");
+    await expect(escrow.connect(stranger).grantRole(await escrow.AUTOMATION_ROLE(), stranger.address)).to.be.revertedWithCustomError(escrow, "AccessControlUnauthorizedAccount");
     await expect(escrow.connect(stranger).pause()).to.be.revertedWithCustomError(escrow, "AccessControlUnauthorizedAccount");
     await escrow.connect(admin).pause();
     expect(await escrow.paused()).to.equal(true);
@@ -26,12 +26,12 @@ describe("Access control, pause, evidence, reentrancy, conservation", () => {
   });
 
   it("evidence anchoring: role-gated, stores only the root, bad milestone reverts", async () => {
-    const { escrow, anchor, stranger, id } = await loadFixture(activeEscrow);
+    const { registry, anchor, stranger, id } = await loadFixture(activeEscrow);
     const root = ethers.id("merkle-root");
-    await expect(escrow.connect(stranger).anchorEvidence(id, 0, root)).to.be.revertedWithCustomError(escrow, "AccessControlUnauthorizedAccount");
-    await expect(escrow.connect(anchor).anchorEvidence(id, 0, root)).to.emit(escrow, "EvidenceAnchored").withArgs(id, 0, root);
-    expect((await escrow.getMilestone(id, 0)).evidenceRoot).to.equal(root);
-    await expect(escrow.connect(anchor).anchorEvidence(id, 9, root)).to.be.reverted;
+    await expect(registry.connect(stranger).anchorEvidence(id, 0, root)).to.be.revertedWithCustomError(registry, "AccessControlUnauthorizedAccount");
+    await expect(registry.connect(anchor).anchorEvidence(id, 0, root)).to.emit(registry, "EvidenceAnchored").withArgs(id, 0, root);
+    expect(await registry.evidenceRoots(id, 0)).to.equal(root);
+    await expect(registry.connect(anchor).anchorEvidence(id, 9, root)).to.be.revertedWithCustomError(registry, "InvalidMilestone");
   });
 
   it("withdraw: nothing to withdraw reverts; second withdraw reverts", async () => {
@@ -82,5 +82,30 @@ describe("Access control, pause, evidence, reentrancy, conservation", () => {
     expect(remaining).to.equal(0n);
     expect(await ethers.provider.getBalance(await escrow.getAddress()))
       .to.equal((await escrow.credits(f.freelancer.address)) + (await escrow.credits(client.address)));
+  });
+
+  describe("contract boundaries (3-contract split)", () => {
+    it("only the DisputeResolver can settle a frozen milestone in the vault", async () => {
+      const { escrow, stranger, admin, id } = await loadFixture(activeEscrow);
+      await expect(escrow.connect(stranger).settleDispute(id, 0, 1n, 0n)).to.be.revertedWithCustomError(escrow, "NotResolver");
+      await expect(escrow.connect(admin).settleDispute(id, 0, 1n, 0n)).to.be.revertedWithCustomError(escrow, "NotResolver");
+    });
+
+    it("the resolver can be set once; the admin cannot swap it later", async () => {
+      const { escrow, admin, stranger } = await loadFixture(deployFixture);
+      await expect(escrow.connect(admin).setDisputeResolver(stranger.address)).to.be.revertedWithCustomError(escrow, "ResolverAlreadySet");
+    });
+
+    it("only the vault can open a dispute in the resolver", async () => {
+      const { resolver, stranger } = await loadFixture(deployFixture);
+      await expect(resolver.connect(stranger).openDispute(0, 0, true)).to.be.revertedWithCustomError(resolver, "NotEscrow");
+    });
+
+    it("the resolver and registry hold no ETH; only the vault does", async () => {
+      const { escrow, resolver, registry } = await loadFixture(activeEscrow);
+      expect(await ethers.provider.getBalance(await resolver.getAddress())).to.equal(0n);
+      expect(await ethers.provider.getBalance(await registry.getAddress())).to.equal(0n);
+      expect(await ethers.provider.getBalance(await escrow.getAddress())).to.equal(TOTAL);
+    });
   });
 });
