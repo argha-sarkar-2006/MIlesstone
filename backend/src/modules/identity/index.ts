@@ -3,6 +3,7 @@ export {
   buildDashboardsForRoles,
   issueLoginChallenge,
   registerUser,
+  provisionInvitedClient,
   singleLogin,
   logoutSession,
   type DashboardLink,

@@ -390,22 +390,25 @@ export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
           </select>
           <input
             type="email"
-            placeholder="participant@email.com (optional)"
+            placeholder={inviteRole === "CLIENT" ? "client@email.com (required)" : "participant@email.com (optional)"}
             value={inviteEmail}
             onChange={(e) => setInviteEmail(e.target.value)}
+            required={inviteRole === "CLIENT"}
             style={{ flex: 1 }}
           />
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={busy}
+            disabled={busy || (inviteRole === "CLIENT" && !inviteEmail.trim())}
             onClick={() =>
               void runAction(async () => {
                 const inv = await inviteEscrowParticipant(escrow.id, {
                   role: inviteRole,
                   ...(inviteEmail.trim() ? { email: inviteEmail.trim() } : {}),
                 });
-                return `Invite token issued: ${inv.token} (expires ${inv.expiresAt})`;
+                return inv.emailSent
+                  ? `Invite link & credentials emailed to ${inviteEmail.trim()} (token: ${inv.token})`
+                  : `Invite token issued: ${inv.token} (expires ${inv.expiresAt})`;
               })
             }
           >
@@ -1078,7 +1081,11 @@ export function InvitationViews({
           setErr(null);
           try {
             const res = await inviteEscrowParticipant(escrowId, { role, ...(email.trim() ? { email: email.trim() } : {}) });
-            onSuccess(`Invitation token created: ${res.token}`);
+            onSuccess(
+              res.emailSent
+                ? `Invite link & credentials emailed to ${email.trim()} (token: ${res.token})`
+                : `Invitation token created: ${res.token}`
+            );
           } catch (ex) {
             setErr(ex instanceof Error ? ex.message : "Invite failed");
           } finally {
@@ -1103,8 +1110,14 @@ export function InvitationViews({
           </select>
         </label>
         <label className="form-field">
-          <span>Email (optional)</span>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="partner@example.com" />
+          <span>{role === "CLIENT" ? "Client Email (required — receives invite link & temp password)" : "Email (optional)"}</span>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required={role === "CLIENT"}
+            placeholder={role === "CLIENT" ? "client@example.com" : "partner@example.com"}
+          />
         </label>
         {err && <div className="login-alert login-alert-error">{err}</div>}
         <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !escrowId}>

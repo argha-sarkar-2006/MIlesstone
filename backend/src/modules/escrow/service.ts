@@ -1,9 +1,13 @@
+import { randomBytes } from "node:crypto";
 import { getAddress, type Address, type Hex } from "viem";
+import nodemailer from "nodemailer";
 import type { Prisma } from "@prisma/client";
 import { keccak256Canonical } from "../../shared/canonical";
 import type { Ctx, Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
+import { logger } from "../../shared/logger";
 import { encodeCursor } from "../../shared/http/pagination";
+import { hashPassword } from "../../shared/password";
 import { AcceptanceCriterionSchema, type AcceptanceCriterion } from "../../shared/http/schemas";
 import { assertUint128Positive, computeMaxAutoReleaseWei, toDecimal, toMoneyString } from "../../shared/money";
 import { record as auditRecord } from "../audit";
@@ -285,15 +289,88 @@ export async function inviteEscrowParticipant(
   ctx: Ctx,
   tx: Tx,
   escrowId: string,
-  input: { role: "CLIENT" | "FREELANCER"; email?: string }
+  input: { role: "CLIENT" | "FREELANCER"; email?: string; name?: string }
 ) {
   const escrow = await tx.escrow.findUnique({ where: { id: escrowId } });
   if (!escrow) throw new ApiError("NOT_FOUND", "Escrow not found");
-  return createInvitation(ctx, tx, {
+
+  const email = input.email?.trim().toLowerCase();
+  if (input.role === "CLIENT" && !email) {
+    throw new ApiError("INVALID_STATE", "Client email is required");
+  }
+
+  let provisioned: { provisioned: boolean; tempPassword: string | null } = {
+    provisioned: false,
+    tempPassword: null,
+  };
+  if (input.role === "CLIENT" && email) {
+    const existing = await tx.user.findUnique({ where: { email } });
+    if (!existing) {
+      const tempPassword = `ML-${randomBytes(6).toString("base64url")}`;
+      await tx.user.create({
+        data: {
+          email,
+          name: input.name?.trim() || email.split("@")[0],
+          passwordHash: hashPassword(tempPassword),
+          accountRole: "CLIENT",
+        },
+      });
+      provisioned = { provisioned: true, tempPassword };
+    }
+  }
+
+  const inv = await createInvitation(ctx, tx, {
     purpose: input.role === "CLIENT" ? "ESCROW_CLIENT" : "ESCROW_FREELANCER",
     escrowId: escrow.id,
-    email: input.email ?? null,
+    email: email ?? null,
   });
+  const token = inv.shareUrl.split("/invite/")[1] ?? "";
+
+  let emailSent = false;
+  if (email) {
+    const credentialsBlock = provisioned.tempPassword
+      ? `Login Email: ${email}\nTemporary Password: ${provisioned.tempPassword}\n`
+      : `Login Email: ${email}\nPassword: Use your existing MilestoneLock password\n`;
+    const body = [
+      `You have been invited as ${input.role} on MilestoneLock for "${escrow.title}".`,
+      "",
+      `Invite Link: ${inv.shareUrl}`,
+      credentialsBlock,
+      "Next steps:",
+      "1. Sign in at MilestoneLock using the email and password above.",
+      "2. Open the invite link (or paste the invite token) to join the escrow.",
+      "3. Review & accept the agreement terms, then complete your client setup and funding.",
+      "",
+      `This invitation expires at ${inv.expiresAt}.`,
+    ].join("\n");
+
+    if (process.env.EMAIL_SERVER) {
+      try {
+        const transport = nodemailer.createTransport(process.env.EMAIL_SERVER);
+        await transport.sendMail({
+          from: process.env.EMAIL_FROM ?? "noreply@milestonelock.local",
+          to: email,
+          subject: `MilestoneLock Invitation: ${escrow.title}`,
+          text: body,
+        });
+        emailSent = true;
+      } catch (err) {
+        logger.warn({ err: err instanceof Error ? err.message : String(err), email }, "invitation.email_failed");
+      }
+    } else {
+      logger.info(
+        { email, role: input.role, escrowId: escrow.id, shareUrl: inv.shareUrl, provisioned: provisioned.provisioned },
+        "invitation.email_skipped (EMAIL_SERVER not configured)"
+      );
+    }
+  }
+
+  return {
+    ...inv,
+    token,
+    emailSent,
+    clientProvisioned: provisioned.provisioned,
+  };
 }
 
 export async function acceptEscrowTerms(

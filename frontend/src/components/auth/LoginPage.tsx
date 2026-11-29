@@ -30,7 +30,7 @@ export function LoginPage() {
     setErrMsg(null);
     setInfoMsg(null);
     try {
-      if (tab === "register") await register({ name, email, password, role: "CLIENT" });
+      if (tab === "register") await register({ name, email, password, role: "FREELANCER" });
       else await login({ provider: "password", email, password });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Authentication failed";
@@ -101,7 +101,7 @@ export function LoginPage() {
             <div className="mb-7">
               <p className="text-sm font-semibold text-indigo-700">Your workspace</p>
               <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{title}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">{tab === "register" ? "Set up an account to start managing protected projects." : "Sign in to continue to your MilestoneLock dashboard."}</p>
+              <p className="mt-2 text-sm leading-6 text-slate-500">{tab === "register" ? "Create your Freelancer account. Clients join via an email invite link." : "Sign in to continue to your MilestoneLock dashboard."}</p>
             </div>
 
             {!backendReachable && <div role="status" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-800">Service is temporarily unavailable. Please verify the server is running and try again.</div>}

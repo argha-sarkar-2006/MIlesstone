@@ -494,12 +494,19 @@ export async function fetchEscrowCaseRecords(escrowId: string) {
 
 export async function inviteEscrowParticipant(
   escrowId: string,
-  input: { role: "CLIENT" | "FREELANCER"; email?: string }
+  input: { role: "CLIENT" | "FREELANCER"; email?: string; name?: string }
 ) {
-  return apiRequest<{ invitationId: string; token: string; expiresAt: string }>(
-    `/api/v1/escrows/${escrowId}/invitations`,
-    { method: "POST", body: JSON.stringify(input) }
-  );
+  return apiRequest<{
+    invitationId: string;
+    token: string;
+    shareUrl?: string;
+    expiresAt: string;
+    emailSent?: boolean;
+    clientProvisioned?: boolean;
+  }>(`/api/v1/escrows/${escrowId}/invitations`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export async function previewInvitation(token: string) {

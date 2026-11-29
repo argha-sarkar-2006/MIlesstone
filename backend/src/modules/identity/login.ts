@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 import { getAddress, recoverMessageAddress, type Address, type Hex } from "viem";
 import { createSiweMessage, parseSiweMessage } from "viem/siwe";
 import { sha256Hex } from "../../shared/canonical";
-import { withSystem, type Ctx } from "../../shared/db/context";
+import { withSystem, type Ctx, type Tx } from "../../shared/db/context";
 import { ApiError } from "../../shared/http/errors";
 import { logger } from "../../shared/logger";
 import { addSeconds } from "../../shared/time";
@@ -244,6 +244,32 @@ export async function registerUser(
     },
     { requestId: ctx.requestId }
   );
+}
+
+/**
+ * Provision an invite-only CLIENT user account if one does not already exist.
+ * Returns the generated temporary password only when a new account is created.
+ */
+export async function provisionInvitedClient(
+  tx: Tx,
+  input: { email: string; name?: string | null }
+): Promise<{ userId: string; email: string; provisioned: boolean; tempPassword: string | null }> {
+  const email = input.email.trim().toLowerCase();
+  const existing = await tx.user.findUnique({ where: { email } });
+  if (existing) {
+    return { userId: existing.id, email, provisioned: false, tempPassword: null };
+  }
+  const tempPassword = `ML-${randomBytes(6).toString("base64url")}`;
+  const passwordHash = hashPassword(tempPassword);
+  const user = await tx.user.create({
+    data: {
+      email,
+      name: input.name?.trim() || email.split("@")[0],
+      passwordHash,
+      accountRole: "CLIENT",
+    },
+  });
+  return { userId: user.id, email, provisioned: true, tempPassword };
 }
 
 export type SingleLoginInput =
