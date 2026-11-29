@@ -6,6 +6,7 @@ import { toBigIntAmount, toDecimal, toMoneyString } from "../../shared/money";
 import { addSeconds } from "../../shared/time";
 import { record as auditRecord } from "../audit";
 import { buildSubmissionManifest } from "../evidence";
+import { asBytes32, enqueueCaseRecord, hashText } from "../blockchain/case-registry";
 import { computeCriteriaHash } from "../escrow/terms";
 import { AcceptanceCriterionSchema } from "../../shared/http/schemas";
 import {
@@ -594,6 +595,20 @@ export async function submitProviderMilestone(
       },
     });
 
+    // Evidence protection: anchor the submission's Merkle root on the CaseRegistry contract.
+    await enqueueCaseRecord(tx, ctx, {
+      kind: "EVIDENCE_ANCHOR",
+      escrowId: ms.escrowId,
+      milestoneId: ms.id,
+      milestoneIndex: ms.index,
+      args: {
+        attempt,
+        merkleRoot: asBytes32(merkleRoot ?? manifestSha256!),
+        manifestHash: asBytes32(manifestSha256!),
+      },
+      dedupeKey: `anchor:${ms.id}:${attempt}`,
+    });
+
     await auditRecord(
       tx,
       {
@@ -701,6 +716,16 @@ export async function decideProviderMilestone(
           rejections: Math.min(2, prep.rejections + 1),
           version: { increment: 1 },
         },
+      });
+      // Dispute notarization: record the opening and the frozen amount (paise) on-chain.
+      await enqueueCaseRecord(tx, ctx, {
+        kind: "DISPUTE_OPEN",
+        escrowId: prep.escrowId,
+        milestoneId: prep.id,
+        disputeId: dispute.id,
+        milestoneIndex: prep.index,
+        args: { frozenPaise: toBigIntAmount(prep.amount).toString(), reasonHash: hashText(input.reason ?? input.reasonCode ?? "") },
+        dedupeKey: `dispute-open:${dispute.id}`,
       });
       await auditRecord(
         tx,
@@ -902,6 +927,29 @@ export async function resolveProviderDispute(
       dispute.milestone.index,
       now
     );
+    // Dispute notarization: the ruling split, then the Cashfree payout reference (hashed).
+    await enqueueCaseRecord(tx, ctx, {
+      kind: "DISPUTE_RULING",
+      escrowId: dispute.escrowId,
+      milestoneId: dispute.milestoneId,
+      disputeId: dispute.id,
+      milestoneIndex: dispute.milestone.index,
+      args: {
+        freelancerPaise: input.freelancerAmountPaise.toString(),
+        clientPaise: clientAmountPaise.toString(),
+        rulingHash: hashText(input.resolutionSummary),
+      },
+      dedupeKey: `ruling:${dispute.id}`,
+    });
+    await enqueueCaseRecord(tx, ctx, {
+      kind: "PAYOUT_RECORD",
+      escrowId: dispute.escrowId,
+      milestoneId: dispute.milestoneId,
+      disputeId: dispute.id,
+      milestoneIndex: dispute.milestone.index,
+      args: { payoutRefHash: hashText(String(execRes.settlementRef ?? "")) },
+      dedupeKey: `payout:${dispute.id}`,
+    });
     await auditRecord(
       tx,
       {

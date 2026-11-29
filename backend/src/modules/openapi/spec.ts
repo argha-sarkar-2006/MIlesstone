@@ -549,6 +549,16 @@ export function buildOpenApiDocument(serverUrl?: string) {
         responses: stdResponses("200", "Live chain snapshot"),
       },
     },
+    "/api/v1/escrows/{id}/case-records": {
+      get: {
+        tags: ["Escrows & Invitations"],
+        summary: "List on-chain CaseRegistry evidence anchors and dispute records for an INR escrow",
+        operationId: "getEscrowCaseRecords",
+        security: sessionOrApiKeySecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "On-chain CaseRegistry proof records"),
+      },
+    },
     "/api/v1/escrows/{id}/events": {
       get: {
         tags: ["Escrows & Invitations"],

@@ -1945,3 +1945,28 @@ model RelayerAccount {
   @@unique([chainId, address])
   @@map("relayer_account")
 }
+
+// ───────────────────────────── INR rail: on-chain notarization (CaseRegistry) ─────────────────────────────
+/// One row per CaseRegistry write for an INR (Cashfree) escrow: evidence anchor, dispute opened,
+/// ruling recorded, payout recorded. Money never moves on-chain for these escrows.
+model CaseChainRecord {
+  id              String   @id @default(uuid()) @db.Uuid
+  escrowId        String   @map("escrow_id") @db.Uuid
+  milestoneId     String?  @map("milestone_id") @db.Uuid
+  disputeId       String?  @map("dispute_id") @db.Uuid
+  milestoneIndex  Int      @map("milestone_index")
+  kind            String // EVIDENCE_ANCHOR | DISPUTE_OPEN | DISPUTE_RULING | PAYOUT_RECORD
+  caseId          String   @map("case_id") @db.Char(66) // keccak256(escrowId)
+  args            Json
+  status          String   @default("PENDING") // PENDING | CONFIRMED | FAILED
+  txHash          String?  @map("tx_hash") @db.Char(66)
+  contractAddress String?  @map("contract_address") @db.VarChar(42)
+  blockNumber     BigInt?  @map("block_number")
+  error           String?
+  dedupeKey       String   @unique @map("dedupe_key")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([escrowId])
+  @@map("case_chain_record")
+}

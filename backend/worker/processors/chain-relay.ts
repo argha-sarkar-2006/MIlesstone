@@ -1,12 +1,16 @@
 import type { Job } from "bullmq";
 import { withSystem } from "../../src/shared/db/context";
-import { executeRelayJob, monitorChainTx } from "../../src/modules/blockchain";
+import { CASE_RECORD_JOB, executeCaseRecord, executeRelayJob, monitorChainTx } from "../../src/modules/blockchain";
 import { JOB_NAMES } from "../../src/shared/queue/names";
 
 export async function processChainRelayJob(job: Job) {
   if (job.name === JOB_NAMES.TX_MONITOR) {
     await monitorChainTx(String(job.data.chainTxId), Number(job.data.attempt ?? 1));
     return;
+  }
+
+  if (job.name === CASE_RECORD_JOB) {
+    return executeCaseRecord(String(job.data.recordId));
   }
 
   const dedupeKey = job.id ?? String(job.data._outboxId ?? job.name);

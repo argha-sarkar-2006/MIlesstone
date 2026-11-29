@@ -53,3 +53,4 @@ export type { PreparedTxResponse } from "./intents";
 export { pollDeployment, pollAllDeployments } from "./indexer";
 export { executeRelayJob, monitorChainTx } from "./relayer";
 export type { RelayJobInput } from "./relayer";
+export * from "./case-registry";

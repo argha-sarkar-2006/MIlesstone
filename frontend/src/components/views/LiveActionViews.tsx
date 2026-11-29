@@ -9,10 +9,12 @@ import {
   decideProviderMilestone,
   discardEscrow,
   fetchDisputeDetail,
+  fetchEscrowCaseRecords,
   fetchEscrowDetail,
   fetchMilestoneDetail,
   fetchMyPayouts,
   formatMoneyMinor,
+  inrRupeesToPaise,
   fundProviderEscrow,
   getEvidenceDownloadUrl,
   getEvidenceVersion,
@@ -32,7 +34,9 @@ import {
   submitProviderMilestone,
   uploadToPresignedUrl,
   verifyProviderEscrowFunding,
+  type CaseChainRecordData,
   type DisputeDetailData,
+  type EscrowCaseRecordsResponse,
   type EscrowDetailData,
   type MilestoneDetailData,
   type PayoutsSummaryData,
@@ -59,9 +63,41 @@ function useWalletSelector() {
   return { wallets, walletId, setWalletId, linkWalletWithBrowser };
 }
 
+function shortHex(v: string | null | undefined, head = 8, tail = 6): string {
+  if (!v) return "";
+  return v.length <= head + tail + 3 ? v : `${v.slice(0, head)}...${v.slice(-tail)}`;
+}
+
+const CASE_RECORD_LABELS: Record<CaseChainRecordData["kind"], string> = {
+  EVIDENCE_ANCHOR: "Evidence Anchor",
+  DISPUTE_OPEN: "Dispute Opened",
+  DISPUTE_RULING: "Dispute Ruling",
+  PAYOUT_RECORD: "Payout Recorded",
+};
+
+function describeCaseRecord(rec: CaseChainRecordData): string {
+  const a = rec.args ?? {};
+  switch (rec.kind) {
+    case "EVIDENCE_ANCHOR":
+      return `Attempt #${a.attempt ?? 1} · Root ${shortHex(String(a.merkleRoot ?? ""))}`;
+    case "DISPUTE_OPEN":
+      return `Frozen ${formatMoneyMinor(String(a.frozenPaise ?? "0"), "INR")}`;
+    case "DISPUTE_RULING":
+      return `Freelancer ${formatMoneyMinor(String(a.freelancerPaise ?? "0"), "INR")} · Client ${formatMoneyMinor(
+        String(a.clientPaise ?? "0"),
+        "INR"
+      )}`;
+    case "PAYOUT_RECORD":
+      return `Ref hash ${shortHex(String(a.payoutRefHash ?? ""))}`;
+    default:
+      return "";
+  }
+}
+
 export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
   const { wallets, walletId, setWalletId, linkWalletWithBrowser } = useWalletSelector();
   const [escrow, setEscrow] = useState<EscrowDetailData | null>(null);
+  const [caseRecords, setCaseRecords] = useState<EscrowCaseRecordsResponse | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"CLIENT" | "FREELANCER">("FREELANCER");
   const [busy, setBusy] = useState(false);
@@ -69,7 +105,12 @@ export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
 
   const load = async () => {
     if (!modal.recordId) return;
-    setEscrow(await fetchEscrowDetail(modal.recordId));
+    const [detail, proof] = await Promise.all([
+      fetchEscrowDetail(modal.recordId),
+      fetchEscrowCaseRecords(modal.recordId).catch(() => null),
+    ]);
+    setEscrow(detail);
+    setCaseRecords(proof);
   };
 
   useEffect(() => {
@@ -257,6 +298,88 @@ export function EscrowInspectView({ modal, onSuccess }: ViewProps) {
           Discard Draft
         </button>
       </div>
+
+      {isProviderInr && (
+        <div
+          style={{
+            borderTop: "1px solid var(--border-subtle, #e5e7eb)",
+            paddingTop: 10,
+            display: "grid",
+            gap: 8,
+            fontSize: 12.5,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div>
+              <strong>On-Chain Proof (Sepolia CaseRegistry)</strong>
+              {caseRecords?.contract && (
+                <>
+                  {" · "}
+                  <a
+                    href={`https://sepolia.etherscan.io/address/${caseRecords.contract}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {shortHex(caseRecords.contract)} ↗
+                  </a>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busy}
+              onClick={() => void load().catch((e) => setErr(e instanceof Error ? e.message : "Failed to refresh"))}
+            >
+              Refresh
+            </button>
+          </div>
+
+          {!caseRecords || caseRecords.records.length === 0 ? (
+            <div className="info-callout" style={{ margin: 0 }}>
+              No evidence anchors or dispute records notarized on-chain yet. Submitting a milestone or
+              opening/resolving a dispute anchors a tamper-evident proof on Sepolia.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 6 }}>
+              {caseRecords.records.map((rec) => (
+                <div
+                  key={rec.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "6px 8px",
+                    border: "1px solid var(--border-subtle, #e5e7eb)",
+                    borderRadius: 6,
+                  }}
+                >
+                  <div style={{ display: "grid", gap: 2 }}>
+                    <div>
+                      <strong>{CASE_RECORD_LABELS[rec.kind] ?? rec.kind}</strong> · M{rec.milestoneIndex + 1} ·{" "}
+                      <span className="role-status-pill">{rec.status}</span>
+                    </div>
+                    <div style={{ opacity: 0.8 }}>{describeCaseRecord(rec)}</div>
+                  </div>
+                  <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    {rec.explorerUrl ? (
+                      <a href={rec.explorerUrl} target="_blank" rel="noopener noreferrer">
+                        {shortHex(rec.txHash)} ↗
+                      </a>
+                    ) : (
+                      <span style={{ opacity: 0.7 }}>
+                        {rec.status === "FAILED" ? "Relay failed" : "Relaying to Sepolia..."}
+                      </span>
+                    )}
+                    {rec.blockNumber && <div style={{ fontSize: 11, opacity: 0.7 }}>Block #{rec.blockNumber}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{ borderTop: "1px solid var(--border-subtle, #e5e7eb)", paddingTop: 10, display: "grid", gap: 8 }}>
         <strong style={{ fontSize: 12.5 }}>Invite Participant</strong>
@@ -537,6 +660,8 @@ export function DisputeInspectView({ modal, onSuccess }: ViewProps) {
   const { wallets, walletId, setWalletId } = useWalletSelector();
   const [dispute, setDispute] = useState<DisputeDetailData | null>(null);
   const [awardWei, setAwardWei] = useState("2500000000000000");
+  const [awardInr, setAwardInr] = useState("");
+  const [rulingSummary, setRulingSummary] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -584,22 +709,44 @@ export function DisputeInspectView({ modal, onSuccess }: ViewProps) {
       {isInrDispute ? (
         <div style={{ display: "grid", gap: 10 }}>
           <label className="form-field">
-            <span>Freelancer Award (paise out of {dispute.frozenAmount} paise)</span>
-            <input value={awardWei} onChange={(e) => setAwardWei(e.target.value)} />
+            <span>Freelancer award (₹, out of {formatMoneyMinor(dispute.frozenAmount, "INR")} frozen)</span>
+            <input value={awardInr} placeholder="e.g. 3500" onChange={(e) => setAwardInr(e.target.value)} />
+          </label>
+          {(() => {
+            try {
+              const fl = BigInt(inrRupeesToPaise(awardInr || "0"));
+              const cl = BigInt(dispute.frozenAmount) - fl;
+              return (
+                <div className="info-callout">
+                  Freelancer gets {formatMoneyMinor(fl.toString(), "INR")} (Cashfree payout) · Client gets{" "}
+                  {formatMoneyMinor((cl < 0n ? 0n : cl).toString(), "INR")} (refund)
+                </div>
+              );
+            } catch {
+              return null;
+            }
+          })()}
+          <label className="form-field">
+            <span>Ruling summary (its hash is recorded on-chain)</span>
+            <input
+              value={rulingSummary}
+              placeholder="Why this split is fair, referencing the evidence"
+              onChange={(e) => setRulingSummary(e.target.value)}
+            />
           </label>
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={busy}
+            disabled={busy || !awardInr.trim() || !rulingSummary.trim()}
             onClick={async () => {
               setBusy(true);
               setErr(null);
               try {
                 const res = await resolveProviderDispute(dispute.id, {
-                  freelancerAmountPaise: awardWei.trim(),
-                  resolutionSummary: "Arbiter split settlement via Cashfree Payouts + PG Refund",
+                  freelancerAmountPaise: inrRupeesToPaise(awardInr),
+                  resolutionSummary: rulingSummary.trim(),
                 });
-                onSuccess(`Settled INR dispute (${res.settlementRef})`);
+                onSuccess(`Dispute settled via Cashfree (${res.settlementRef}); ruling recorded on-chain`);
               } catch (e) {
                 setErr(e instanceof Error ? e.message : "Resolution failed");
               } finally {

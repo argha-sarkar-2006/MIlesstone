@@ -39,6 +39,11 @@ const chainSharedSchema = z.object({
     (v) => (v === "" ? undefined : v),
     z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional()
   ),
+  // INR rail notarization: evidence anchors + dispute records for Cashfree escrows.
+  CASE_REGISTRY_ADDRESS: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional()
+  ),
   RULING_TTL_SECONDS: z.coerce.number().int().positive().default(1800),
   MIN_SIGNER_WINDOW_SECONDS: z.coerce.number().int().positive().default(600),
   APPEALS_ENABLED: boolStr.default("false"),

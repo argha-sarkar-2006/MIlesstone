@@ -120,6 +120,7 @@ export type LiveDashboardOverviewData = {
     status: string;
     onChainTier: string;
     frozenAmountWei: string;
+    currency?: string;
     openedAt: string;
   }>;
   recentPayments: Array<{
@@ -266,9 +267,11 @@ export function formatMoneyMinor(
   const raw = minorStr ?? "0";
   if (currency === "INR" || rail === "PROVIDER_INR") {
     const paise = BigInt(raw);
-    const whole = paise / 100n;
-    const frac = paise % 100n;
-    return `₹${whole.toString()}.${frac.toString().padStart(2, "0")}`;
+    const neg = paise < 0n;
+    const abs = neg ? -paise : paise;
+    const whole = (abs / 100n).toLocaleString("en-IN");
+    const frac = abs % 100n;
+    return `${neg ? "-" : ""}₹${whole}.${frac.toString().padStart(2, "0")}`;
   }
   return `${raw} wei`;
 }
@@ -456,6 +459,35 @@ export async function discardEscrow(escrowId: string) {
   });
 }
 
+export type CaseChainRecordKind =
+  | "EVIDENCE_ANCHOR"
+  | "DISPUTE_OPEN"
+  | "DISPUTE_RULING"
+  | "PAYOUT_RECORD";
+
+export type CaseChainRecordData = {
+  id: string;
+  kind: CaseChainRecordKind;
+  milestoneIndex: number;
+  status: string;
+  caseId: string;
+  args: Record<string, string | number>;
+  txHash: string | null;
+  contractAddress: string | null;
+  blockNumber: string | null;
+  explorerUrl: string | null;
+  createdAt: string;
+};
+
+export type EscrowCaseRecordsResponse = {
+  contract: string | null;
+  records: CaseChainRecordData[];
+};
+
+export async function fetchEscrowCaseRecords(escrowId: string) {
+  return apiRequest<EscrowCaseRecordsResponse>(`/api/v1/escrows/${escrowId}/case-records`);
+}
+
 export async function inviteEscrowParticipant(
   escrowId: string,
   input: { role: "CLIENT" | "FREELANCER"; email?: string }
@@ -560,10 +592,12 @@ export async function uploadToPresignedUrl(url: string, fields: Record<string, s
 }
 
 export async function confirmEvidenceUpload(versionId: string) {
-  return apiRequest<{ id: string; status: string }>(`/api/v1/evidence/${versionId}/confirm`, {
+  // The API returns { versionId, status }; expose it as `id` for callers.
+  const res = await apiRequest<{ versionId: string; status: string }>(`/api/v1/evidence/${versionId}/confirm`, {
     method: "POST",
     body: JSON.stringify({}),
   });
+  return { id: res.versionId, status: res.status };
 }
 
 export async function getEvidenceVersion(versionId: string) {

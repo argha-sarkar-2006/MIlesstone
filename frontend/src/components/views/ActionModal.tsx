@@ -85,7 +85,7 @@ export function ActionModal({ modal, onClose, onConfirm }: Props) {
           ],
         });
         completeLive(
-          `Created ${escrowRail === "PROVIDER_INR" ? "Cashfree INR Sandbox" : "Sepolia"} draft "${created.title}" (${created.status})`
+          `Created ${escrowRail === "PROVIDER_INR" ? "Cashfree INR Sandbox" : "Sepolia"} draft "${created.title ?? escrowTitle.trim()}" (${created.status})`
         );
       } else if (modal.liveKind === "create_api_key") {
         const created = await createApiKey({

@@ -16,5 +16,9 @@
     "linkes": "https://sepolia.etherscan.io/tx/0x85907d0f3d2e5efa128a6897c47020c7d08615354da67f3cd5a3980f9092cbba"
   },
   "grace": 120,
-  "negotiation": 120
+  "negotiation": 120,
+  "CaseRegistry": {
+    "address": "0xe0Dd21bf8C38A797Ab910C03Be28557E7f4363a7",
+    "deployTx": "0x4816e7c12efbb556fbbce6867bb95616ace04471c0292e818548c046936dc285"
+  }
 }

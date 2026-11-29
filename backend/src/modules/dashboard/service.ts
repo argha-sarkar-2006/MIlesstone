@@ -62,6 +62,28 @@ function escrowScopeWhere(role: DashboardRole, userId: string): Prisma.EscrowWhe
   };
 }
 
+/** Display a minor-unit amount: INR paise as ₹ with Indian digit grouping; ETH as wei. */
+function money(v: Prisma.Decimal | bigint | null | undefined, currency: string | null | undefined): string {
+  const n = v === null || v === undefined ? 0n : BigInt(toMoneyString(v));
+  if (currency === "INR") {
+    const neg = n < 0n;
+    const a = neg ? -n : n;
+    const whole = (a / 100n).toLocaleString("en-IN");
+    return `${neg ? "-" : ""}₹${whole}.${(a % 100n).toString().padStart(2, "0")}`;
+  }
+  return `${n.toString()} wei`;
+}
+
+/** Sum amounts per currency: "₹12,500.00", or "₹12,500.00 + 3000 wei" on a mixed portfolio. */
+function sumMoney(items: { amount: Prisma.Decimal | bigint | null | undefined; currency: string }[]): string {
+  const inr = sumWei(items.filter((i) => i.currency === "INR").map((i) => i.amount));
+  const eth = sumWei(items.filter((i) => i.currency !== "INR").map((i) => i.amount));
+  const parts = [];
+  if (BigInt(inr) > 0n || items.every((i) => i.currency === "INR")) parts.push(money(BigInt(inr), "INR"));
+  if (BigInt(eth) > 0n) parts.push(money(BigInt(eth), "ETH"));
+  return parts.join(" + ") || money(0n, "INR");
+}
+
 function sumWei(values: (Prisma.Decimal | bigint | null | undefined)[]): string {
   let total = 0n;
   for (const v of values) {
@@ -158,21 +180,10 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
     .flatMap((e) => e.milestones)
     .filter((m) => m.status === "SUBMITTED").length;
 
-  const formatInrShort = (paiseStr: string) => {
-    const p = BigInt(paiseStr);
-    const whole = p / 100n;
-    const frac = p % 100n;
-    return `₹${whole.toString()}.${frac.toString().padStart(2, "0")}`;
-  };
-
   const kpis: DashboardMetric[] = [
     { label: "Escrows", value: String(escrows.length), note: `${activeEscrows.length} active or awaiting acceptance` },
-    inrEscrows.length > 0 && ethEscrows.length === 0
-      ? { label: "Cashfree INR Committed", value: formatInrShort(totalCommittedPaise), note: "INR Cashfree Sandbox rail" }
-      : { label: "Total Committed", value: inrEscrows.length > 0 ? `${formatInrShort(totalCommittedPaise)} + ${totalCommittedWei} wei` : totalCommittedWei, note: inrEscrows.length > 0 ? "Cashfree INR + Sepolia wei" : "ETH Sepolia / local rail" },
-    inrEscrows.length > 0 && ethEscrows.length === 0
-      ? { label: "Active Held (INR)", value: formatInrShort(activeHeldPaise), note: "Paid & locked in Cashfree Sandbox" }
-      : { label: "Active Locked", value: inrEscrows.length > 0 ? `${formatInrShort(activeHeldPaise)} + ${activeHeldWei} wei` : activeHeldWei, note: "Funded & active escrows" },
+    { label: "Total Committed", value: sumMoney(escrows.map((e) => ({ amount: e.totalAmount, currency: e.currency }))), note: inrEscrows.length > 0 ? "Cashfree Sandbox · INR" : "Escrow totals" },
+    { label: "Held in Escrow", value: sumMoney(activeEscrows.map((e) => ({ amount: e.totalAmount, currency: e.currency }))), note: "Funded & active escrows" },
     { label: "Pending Review", value: String(pendingReviewCount), note: `${disputes.length} open dispute(s)` },
   ];
 
@@ -209,6 +220,7 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
       status: dp.status,
       onChainTier: dp.onChainTier,
       frozenAmountWei: toMoneyString(dp.frozenAmount),
+      currency: dp.currency,
       openedAt: dp.openedAt.toISOString(),
     })),
     recentPayments: payments.map((p) => ({
@@ -263,15 +275,15 @@ export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: 
     metrics = [
       { label: "Total", value: String(escrows.length), note: `${funded.length} funded/active` },
       { label: "Pending Setup", value: String(draft.length), note: "Draft, acceptance, or funding" },
-      { label: "Total Value (wei)", value: sumWei(escrows.map((e) => e.totalAmount)), note: "Sum of escrow totals" },
+      { label: "Total Value", value: sumMoney(escrows.map((e) => ({ amount: e.totalAmount, currency: e.currency }))), note: "Sum of escrow totals" },
     ];
     records = escrows.map((e) => ({
       id: e.id,
       primary: e.title,
       secondary: `${e.milestoneCount} milestone(s) · ${e.participants.length} participant(s)`,
       status: e.status,
-      amount: `${toMoneyString(e.totalAmount)} wei`,
-      detail: e.onChainEscrowId !== null ? `On-chain #${toMoneyString(e.onChainEscrowId)}` : "Off-chain draft",
+      amount: money(e.totalAmount, e.currency),
+      detail: e.rail === "PROVIDER_INR" ? "Cashfree Sandbox · INR" : e.onChainEscrowId !== null ? `On-chain #${toMoneyString(e.onChainEscrowId)}` : "Off-chain draft",
       href: `/api/v1/escrows/${e.id}`,
     }));
   } else if (page === "clients" || page === "freelancers") {
@@ -280,7 +292,7 @@ export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: 
       where: { role: targetRole, escrow: where },
       include: {
         user: { select: { id: true, name: true, email: true } },
-        escrow: { select: { id: true, title: true, status: true, totalAmount: true } },
+        escrow: { select: { id: true, title: true, status: true, totalAmount: true, currency: true } },
       },
       orderBy: { joinedAt: "desc" },
       take: 50,
@@ -303,7 +315,7 @@ export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: 
       primary: p.user?.name ?? p.user?.email ?? p.walletAddress ?? p.id,
       secondary: p.escrow.title,
       status: p.escrow.status,
-      amount: `${toMoneyString(p.escrow.totalAmount)} wei`,
+      amount: money(p.escrow.totalAmount, p.escrow.currency),
       detail: p.walletAddress ?? "Wallet pending",
       href: `/api/v1/escrows/${p.escrow.id}`,
     }));
@@ -339,7 +351,7 @@ export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: 
       primary: m.title,
       secondary: `${m.escrow.title} · M${m.index + 1}`,
       status: m.status,
-      amount: `${toMoneyString(m.amount)} wei`,
+      amount: money(m.amount, m.currency),
       detail: m.currentDeadlineAt ? `Due ${m.currentDeadlineAt.toISOString()}` : "Not started",
       href: `/api/v1/milestones/${m.id}`,
     }));
@@ -354,15 +366,15 @@ export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: 
     const credited = payments.filter((p) => p.status === "CREDITED");
     metrics = [
       { label: "Records", value: String(payments.length), note: `${settled.length} settled` },
-      { label: "Credited (Pending Withdraw)", value: sumWei(credited.map((p) => p.amount)), note: "Available wei via withdraw()" },
-      { label: "Settled (wei)", value: sumWei(settled.map((p) => p.amount)), note: "Confirmed on-chain" },
+      { label: "Credited (Pending Payout)", value: sumMoney(credited.map((p) => ({ amount: p.amount, currency: p.currency }))), note: "Released to you, payout in progress" },
+      { label: "Settled", value: sumMoney(settled.map((p) => ({ amount: p.amount, currency: p.currency }))), note: "Paid out via Cashfree / confirmed" },
     ];
     records = payments.map((p) => ({
       id: p.id,
       primary: `${p.kind} · ${p.escrow.title}`,
       secondary: p.payeeAddress ?? p.payerAddress ?? p.rail,
       status: p.status,
-      amount: `${toMoneyString(p.amount)} wei`,
+      amount: money(p.amount, p.currency),
       detail: p.createdAt.toISOString(),
       href: `/api/v1/escrows/${p.escrow.id}/payments`,
     }));
@@ -376,14 +388,14 @@ export async function getDashboardPage(ctx: Ctx, tx: Tx, rawRole: string, page: 
     metrics = [
       { label: "Total Disputes", value: String(disputes.length), note: "Across scoped escrows" },
       { label: "Open", value: String(disputes.filter((d) => !["SETTLED", "CLOSED"].includes(d.status)).length), note: "Active tiers 1–3" },
-      { label: "Frozen Value (wei)", value: sumWei(disputes.map((d) => d.frozenAmount)), note: "Locked on-chain" },
+      { label: "Frozen Value", value: sumMoney(disputes.map((d) => ({ amount: d.frozenAmount, currency: d.currency }))), note: "Held pending resolution" },
     ];
     records = disputes.map((d) => ({
       id: d.id,
       primary: `${d.escrow.title} · M${d.milestoneIndex + 1}`,
       secondary: `Tier: ${d.onChainTier} · Origin: ${d.origin}`,
       status: d.status,
-      amount: `${toMoneyString(d.frozenAmount)} wei`,
+      amount: money(d.frozenAmount, d.currency),
       detail: d.openedAt.toISOString(),
       href: `/api/v1/disputes/${d.id}`,
     }));

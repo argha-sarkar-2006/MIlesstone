@@ -9,6 +9,7 @@ const targets = [
   { contract: "MilestoneEscrow", exportName: "milestoneEscrowAbi", outFile: "milestoneEscrow.ts" },
   { contract: "DisputeResolver", exportName: "disputeResolverAbi", outFile: "disputeResolver.ts" },
   { contract: "EvidenceRegistry", exportName: "evidenceRegistryAbi", outFile: "evidenceRegistry.ts" },
+  { contract: "CaseRegistry", exportName: "caseRegistryAbi", outFile: "caseRegistry.ts" },
 ] as const;
 
 for (const t of targets) {

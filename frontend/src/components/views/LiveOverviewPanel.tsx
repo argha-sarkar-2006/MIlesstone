@@ -244,7 +244,7 @@ export function LiveOverviewPanel({
                         </div>
                         <div className="role-record-meta">
                           <span className="role-status-pill">{dp.status}</span>
-                          <strong>{dp.frozenAmountWei} wei</strong>
+                          <strong>{formatMoneyMinor(dp.frozenAmountWei, dp.currency)}</strong>
                         </div>
                         <button
                           type="button"
