@@ -197,7 +197,7 @@ function formatSessionResponse(
 
 export async function registerUser(
   ctx: Ctx,
-  input: { name: string; email: string; password: string; role: "CLIENT" | "FREELANCER" }
+  input: { name: string; email: string; password: string; role?: "FREELANCER" }
 ) {
   const now = new Date();
   const expires = addSeconds(now, SESSION_TTL_SECONDS);
@@ -217,7 +217,7 @@ export async function registerUser(
           email,
           name: input.name.trim(),
           passwordHash,
-          accountRole: input.role,
+          accountRole: "FREELANCER",
         },
         include: {
           platformRoleGrants: { where: { status: "ACTIVE", revokedAt: null } },
@@ -237,7 +237,7 @@ export async function registerUser(
         action: "auth.register",
         entityType: "user",
         entityId: user.id,
-        metadata: { role: input.role },
+        metadata: { role: "FREELANCER" },
       });
 
       return formatSessionResponse(sessionToken, expires, user);
@@ -450,7 +450,7 @@ export async function singleLogin(ctx: Ctx, input: SingleLoginInput) {
         const createdUser = await tx.user.create({
           data: {
             name: `${normalizedAddr.slice(0, 6)}...${normalizedAddr.slice(-4)}`,
-            accountRole: input.role ?? "CLIENT",
+            accountRole: "FREELANCER",
             walletLinks: {
               create: {
                 address: normalizedAddr,
