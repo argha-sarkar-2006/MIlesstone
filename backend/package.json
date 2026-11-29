@@ -14,7 +14,7 @@
     "worker:ai": "tsx --env-file=.env worker/main.ts --role=ai",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "deploy:vercel": "DIRECT_DATABASE_URL=${DIRECT_DATABASE_URL:-$DATABASE_URL} bash -c 'npx prisma migrate resolve --rolled-back 0002_rls >/dev/null 2>&1 || true; npm run db:migrate && npm run build'",
+    "deploy:vercel": "DIRECT_DATABASE_URL=${DIRECT_DATABASE_URL:-$DATABASE_URL} bash -c 'npx prisma migrate resolve --rolled-back 0002_rls >/dev/null 2>&1 || true; npm run db:migrate && npx tsx prisma/seed.ts && npm run build'",
     "db:migrate:dev": "prisma migrate dev",
     "db:validate": "prisma validate",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
