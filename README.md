@@ -419,6 +419,22 @@ npm test            # Vitest unit suite
 npm run build
 ```
 
+#### Vercel deployment prerequisites
+
+The backend needs managed PostgreSQL and Redis; Vercel does not provide either
+at `localhost`. Configure the Vercel project with **Root Directory** set to
+`backend` and set these environment variables for every deployed environment:
+
+- `DATABASE_URL` — application connection URL.
+- `DIRECT_DATABASE_URL` — owner/migration connection URL for the same database.
+- `REDIS_URL` — a managed Redis TLS URL (for example, an Upstash `rediss://…` URL).
+
+`backend/vercel.json` runs `prisma migrate deploy` before the production build.
+The database user supplied in `DIRECT_DATABASE_URL` must be permitted to create
+the schema and apply all migrations. Seed data is optional; run `npm run db:seed`
+once with the same deployment environment only when the demo accounts and sample
+records are wanted.
+
 #### API Documentation & Authentication (`/api/v1`)
 
 - **Swagger UI:** [`http://localhost:3000/docs`](http://localhost:3000/docs) (alias: [`http://localhost:3000/api/v1/docs`](http://localhost:3000/api/v1/docs))

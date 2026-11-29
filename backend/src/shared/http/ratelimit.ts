@@ -30,15 +30,38 @@ let redisClient: Redis | null = null;
 
 export function getRedis(): Redis {
   if (!redisClient) {
-    redisClient = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
-      maxRetriesPerRequest: 3,
+    const url = process.env.REDIS_URL;
+    if (!url) {
+      throw new Error("REDIS_URL is required; configure a managed Redis instance for this deployment");
+    }
+    redisClient = new Redis(url, {
+      maxRetriesPerRequest: 1,
       lazyConnect: true,
+      enableOfflineQueue: false,
+      // Serverless instances must not keep retrying a missing local Redis
+      // service after a request has finished.
+      retryStrategy: () => null,
     });
+    // ioredis emits errors independently of awaited commands. Handle that
+    // event so a transient dependency failure is returned by the route rather
+    // than logged as an unhandled EventEmitter error.
+    redisClient.on("error", () => {});
   }
   return redisClient;
 }
 
 export async function checkRateLimit(cls: RateLimitClass, subject: string): Promise<void> {
+  if (!process.env.REDIS_URL) {
+    if (process.env.NODE_ENV === "production") {
+      throw new ApiError("DEPENDENCY_UNAVAILABLE", "Rate-limit service is unavailable", {
+        retryable: true,
+      });
+    }
+    // Local tests and development can run without the optional local Redis
+    // container, but deployed environments must configure it explicitly.
+    return;
+  }
+
   const cfg = LIMITS[cls];
   const key = `rl:${cls}:${subject}`;
   const now = Date.now();
@@ -59,6 +82,11 @@ export async function checkRateLimit(cls: RateLimitClass, subject: string): Prom
     }
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    // Fail-open on local dev if Redis is unreachable during non-critical reads
+    if (process.env.NODE_ENV === "production") {
+      throw new ApiError("DEPENDENCY_UNAVAILABLE", "Rate-limit service is unavailable", {
+        retryable: true,
+      });
+    }
+    // Fail-open only in local development when Redis is unavailable.
   }
 }

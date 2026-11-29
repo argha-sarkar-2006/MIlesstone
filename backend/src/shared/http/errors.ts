@@ -40,6 +40,7 @@ export type ApiErrorCode =
   | "ALLOCATION_MISMATCH"
   | "SIGNATURE_INVALID"
   | "RATE_LIMITED"
+  | "DEPENDENCY_UNAVAILABLE"
   | "CONTRACT_PAUSED"
   | "RPC_UNAVAILABLE"
   | "INTERNAL";
@@ -86,6 +87,7 @@ const STATUS_BY_CODE: Record<ApiErrorCode, number> = {
   ALLOCATION_MISMATCH: 422,
   SIGNATURE_INVALID: 422,
   RATE_LIMITED: 429,
+  DEPENDENCY_UNAVAILABLE: 503,
   CONTRACT_PAUSED: 503,
   RPC_UNAVAILABLE: 503,
   INTERNAL: 500,
@@ -111,6 +113,7 @@ export class ApiError extends Error {
       opts?.retryable ??
       (code === "IDEMPOTENCY_IN_PROGRESS" ||
         code === "RATE_LIMITED" ||
+        code === "DEPENDENCY_UNAVAILABLE" ||
         code === "CONTRACT_PAUSED" ||
         code === "RPC_UNAVAILABLE");
   }

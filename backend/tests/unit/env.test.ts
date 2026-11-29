@@ -57,6 +57,10 @@ describe("Process role env isolation", () => {
     expect(() => parseEnvForRole("core", { ...baseCore, ANTHROPIC_API_KEY: "sk-ant" })).toThrow();
   });
 
+  it("requires an explicit Redis URL", () => {
+    expect(() => parseEnvForRole("web", { ...baseWeb, REDIS_URL: undefined })).toThrow();
+  });
+
   it("rejects identical relayer keys and stub malware scan in production", () => {
     expect(() =>
       parseEnvForRole("core", {

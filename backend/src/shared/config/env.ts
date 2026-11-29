@@ -11,7 +11,10 @@ const baseSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_ENV: z.enum(["local", "staging", "demo", "production"]).default("local"),
   DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+  // Redis is mandatory outside local development. Never fall back to localhost
+  // in a deployed serverless runtime: it creates noisy connection retries and
+  // leaves rate limiting unavailable.
+  REDIS_URL: z.string().url(),
   SENTRY_DSN: z.string().optional().default(""),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   S3_ENDPOINT: z.string().min(1).default("http://localhost:9000"),
