@@ -1,5 +1,5 @@
 import { route } from "@/shared/http/route";
-import { caseRegistryAddress, listCaseRecords } from "@/modules/blockchain/case-registry";
+import { caseRegistryAddress, listCaseRecords } from "@/modules/blockchain";
 
 /** On-chain proof for an INR escrow: evidence anchors and dispute records on the CaseRegistry contract. */
 export const GET = route(

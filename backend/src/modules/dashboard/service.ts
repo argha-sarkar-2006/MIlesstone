@@ -170,12 +170,7 @@ export async function getDashboardOverview(ctx: Ctx, tx: Tx, rawRole: string) {
   ]);
 
   const activeEscrows = escrows.filter((e) => ["FUNDED", "ACTIVE", "AWAITING_ACCEPTANCE"].includes(e.status));
-  const ethEscrows = escrows.filter((e) => e.rail !== "PROVIDER_INR");
   const inrEscrows = escrows.filter((e) => e.rail === "PROVIDER_INR");
-  const totalCommittedWei = sumWei(ethEscrows.map((e) => e.totalAmount));
-  const totalCommittedPaise = sumWei(inrEscrows.map((e) => e.totalAmount));
-  const activeHeldWei = sumWei(activeEscrows.filter((e) => e.rail !== "PROVIDER_INR").map((e) => e.totalAmount));
-  const activeHeldPaise = sumWei(activeEscrows.filter((e) => e.rail === "PROVIDER_INR").map((e) => e.totalAmount));
   const pendingReviewCount = escrows
     .flatMap((e) => e.milestones)
     .filter((m) => m.status === "SUBMITTED").length;
