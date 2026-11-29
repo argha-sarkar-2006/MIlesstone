@@ -37,6 +37,15 @@ export async function openCashfreeSandboxCheckout(params: {
   paymentSessionId: string;
   environment?: "sandbox" | "production";
 }): Promise<{ error?: string; completed: boolean }> {
+  if (params.paymentSessionId.startsWith("session_mimic_")) {
+    const ok = window.confirm(
+      "Cashfree Sandbox (Simulated): Confirm INR escrow payment now?"
+    );
+    return ok
+      ? { completed: true }
+      : { error: "Simulated Cashfree payment cancelled", completed: false };
+  }
+
   await loadCashfreeSdk();
   if (!window.Cashfree) {
     throw new Error("Cashfree SDK did not initialize");

@@ -116,6 +116,8 @@ function readCashfreeConfig(): CashfreeCredentials {
 /**
  * Lightweight Cashfree Payment Gateway V3 + Payouts V2 REST client.
  */
+const mimicOrders = new Map<string, number>();
+
 export class CashfreeClient {
   private readonly cfg: CashfreeCredentials;
 
@@ -127,12 +129,20 @@ export class CashfreeClient {
     return this.cfg.env;
   }
 
-  isPgConfigured(): boolean {
+  private hasPgKeys(): boolean {
     return Boolean(this.cfg.pgClientId && this.cfg.pgClientSecret);
   }
 
-  isPayoutConfigured(): boolean {
+  private hasPayoutKeys(): boolean {
     return Boolean(this.cfg.payoutClientId && this.cfg.payoutClientSecret);
+  }
+
+  isPgConfigured(): boolean {
+    return this.hasPgKeys() || this.cfg.env === "sandbox";
+  }
+
+  isPayoutConfigured(): boolean {
+    return this.hasPayoutKeys() || this.cfg.env === "sandbox";
   }
 
   private async request<T>(params: {
@@ -206,6 +216,18 @@ export class CashfreeClient {
     notifyUrl?: string;
     orderNote?: string;
   }): Promise<CashfreeOrderResponse> {
+    if (!this.hasPgKeys() && this.cfg.env === "sandbox") {
+      const amount = paiseToInrAmount(input.amountPaise);
+      mimicOrders.set(input.orderId, amount);
+      return Promise.resolve({
+        cf_order_id: `cf_mimic_${input.orderId}`,
+        order_id: input.orderId,
+        order_status: "ACTIVE",
+        payment_session_id: `session_mimic_${input.orderId}`,
+        order_amount: amount,
+        order_currency: "INR",
+      });
+    }
     return this.request<CashfreeOrderResponse>({
       suite: "pg",
       method: "POST",
@@ -231,6 +253,16 @@ export class CashfreeClient {
   }
 
   getOrder(orderId: string): Promise<CashfreeOrderResponse> {
+    if (!this.hasPgKeys() && this.cfg.env === "sandbox") {
+      return Promise.resolve({
+        cf_order_id: `cf_mimic_${orderId}`,
+        order_id: orderId,
+        order_status: "PAID",
+        payment_session_id: `session_mimic_${orderId}`,
+        order_amount: mimicOrders.get(orderId) ?? 0,
+        order_currency: "INR",
+      });
+    }
     return this.request<CashfreeOrderResponse>({
       suite: "pg",
       method: "GET",
@@ -242,6 +274,16 @@ export class CashfreeClient {
     orderId: string,
     input: { refundId: string; amountPaise: bigint; note?: string; speed?: "STANDARD" | "INSTANT" }
   ): Promise<CashfreeRefundResponse> {
+    if (!this.hasPgKeys() && this.cfg.env === "sandbox") {
+      return Promise.resolve({
+        cf_refund_id: `cf_ref_mimic_${input.refundId}`,
+        refund_id: input.refundId,
+        order_id: orderId,
+        refund_amount: paiseToInrAmount(input.amountPaise),
+        refund_status: "SUCCESS",
+        status_description: "Simulated Cashfree Sandbox refund",
+      });
+    }
     return this.request<CashfreeRefundResponse>({
       suite: "pg",
       method: "POST",
@@ -257,6 +299,16 @@ export class CashfreeClient {
   }
 
   getRefund(orderId: string, refundId: string): Promise<CashfreeRefundResponse> {
+    if (!this.hasPgKeys() && this.cfg.env === "sandbox") {
+      return Promise.resolve({
+        cf_refund_id: `cf_ref_mimic_${refundId}`,
+        refund_id: refundId,
+        order_id: orderId,
+        refund_amount: 0,
+        refund_status: "SUCCESS",
+        status_description: "Simulated Cashfree Sandbox refund",
+      });
+    }
     return this.request<CashfreeRefundResponse>({
       suite: "pg",
       method: "GET",
@@ -273,6 +325,13 @@ export class CashfreeClient {
     bankIfsc?: string;
     vpa?: string;
   }): Promise<CashfreeBeneficiaryResponse> {
+    if (!this.hasPayoutKeys() && this.cfg.env === "sandbox") {
+      return {
+        beneficiary_id: input.beneficiaryId,
+        beneficiary_name: input.name,
+        beneficiary_status: "VERIFIED",
+      };
+    }
     try {
       return await this.request<CashfreeBeneficiaryResponse>({
         suite: "payout",
@@ -304,6 +363,13 @@ export class CashfreeClient {
   }
 
   getBeneficiary(beneficiaryId: string): Promise<CashfreeBeneficiaryResponse> {
+    if (!this.hasPayoutKeys() && this.cfg.env === "sandbox") {
+      return Promise.resolve({
+        beneficiary_id: beneficiaryId,
+        beneficiary_name: "Sandbox Beneficiary",
+        beneficiary_status: "VERIFIED",
+      });
+    }
     return this.request<CashfreeBeneficiaryResponse>({
       suite: "payout",
       method: "GET",
@@ -318,6 +384,14 @@ export class CashfreeClient {
     transferMode?: "imps" | "neft" | "rtgs" | "upi";
     remarks?: string;
   }): Promise<CashfreeTransferResponse> {
+    if (!this.hasPayoutKeys() && this.cfg.env === "sandbox") {
+      return {
+        transfer_id: input.transferId,
+        cf_transfer_id: `cf_tx_mimic_${input.transferId}`,
+        status: "SUCCESS",
+        transfer_amount: paiseToInrAmount(input.amountPaise),
+      };
+    }
     try {
       return await this.request<CashfreeTransferResponse>({
         suite: "payout",
@@ -343,6 +417,13 @@ export class CashfreeClient {
   }
 
   getTransfer(transferId: string): Promise<CashfreeTransferResponse> {
+    if (!this.hasPayoutKeys() && this.cfg.env === "sandbox") {
+      return Promise.resolve({
+        transfer_id: transferId,
+        cf_transfer_id: `cf_tx_mimic_${transferId}`,
+        status: "SUCCESS",
+      });
+    }
     return this.request<CashfreeTransferResponse>({
       suite: "payout",
       method: "GET",
