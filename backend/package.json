@@ -14,7 +14,7 @@
     "worker:ai": "tsx --env-file=.env worker/main.ts --role=ai",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "deploy:vercel": "npm run db:migrate && npm run build",
+    "deploy:vercel": "DIRECT_DATABASE_URL=${DIRECT_DATABASE_URL:-$DATABASE_URL} npm run db:migrate && npm run build",
     "db:migrate:dev": "prisma migrate dev",
     "db:validate": "prisma validate",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
