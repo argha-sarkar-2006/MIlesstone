@@ -84,12 +84,19 @@ BEGIN
     RAISE EXCEPTION 'escrow not in DRAFT or stale version' USING ERRCODE = '40001';
   END IF;
 END $$;
-REVOKE ALL ON FUNCTION app_client_accept_terms(uuid, int, char, char, jsonb, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_client_accept_terms(uuid, int, char, char, jsonb, uuid) TO ml_app;
-
 -- RLS policy for provider_beneficiary
 ALTER TABLE "provider_beneficiary" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "provider_beneficiary" FORCE ROW LEVEL SECURITY;
-CREATE POLICY "provider_beneficiary_owner_or_system" ON "provider_beneficiary" FOR ALL TO ml_app
-  USING (app_scope() = 'system' OR user_id = app_user())
-  WITH CHECK (app_scope() = 'system' OR user_id = app_user());
+DO $$
+DECLARE
+  app_role text := CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_app') THEN 'ml_app' ELSE 'PUBLIC' END;
+BEGIN
+  IF app_role = 'ml_app' THEN
+    REVOKE ALL ON FUNCTION app_client_accept_terms(uuid, int, char, char, jsonb, uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION app_client_accept_terms(uuid, int, char, char, jsonb, uuid) TO ml_app;
+  END IF;
+  EXECUTE format(
+    'CREATE POLICY "provider_beneficiary_owner_or_system" ON "provider_beneficiary" FOR ALL TO %s USING (app_scope() = ''system'' OR user_id = app_user()) WITH CHECK (app_scope() = ''system'' OR user_id = app_user())',
+    app_role
+  );
+END $$;

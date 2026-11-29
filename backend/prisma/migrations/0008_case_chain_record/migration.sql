@@ -23,8 +23,15 @@ CREATE INDEX IF NOT EXISTS "case_chain_record_escrow_id_idx" ON "case_chain_reco
 
 ALTER TABLE "case_chain_record" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "case_chain_record" FORCE ROW LEVEL SECURITY;
-CREATE POLICY "case_chain_record_read" ON "case_chain_record" FOR SELECT TO ml_app USING (
-  app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(escrow_id) OR app_is_participant(escrow_id)
-);
-CREATE POLICY "case_chain_record_system_write" ON "case_chain_record" FOR ALL TO ml_app
-  USING (app_scope() = 'system') WITH CHECK (app_scope() = 'system');
+DO $$
+DECLARE
+  app_role text := CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_app') THEN 'ml_app' ELSE 'PUBLIC' END;
+BEGIN
+  EXECUTE format($p$
+    CREATE POLICY "case_chain_record_read" ON "case_chain_record" FOR SELECT TO %s USING (
+      app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(escrow_id) OR app_is_participant(escrow_id)
+    );
+    CREATE POLICY "case_chain_record_system_write" ON "case_chain_record" FOR ALL TO %s
+      USING (app_scope() = 'system') WITH CHECK (app_scope() = 'system');
+  $p$, app_role, app_role);
+END $$;

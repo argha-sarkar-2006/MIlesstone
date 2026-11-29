@@ -88,7 +88,12 @@ END $$;
 CREATE TRIGGER platform_role_sod BEFORE INSERT OR UPDATE ON platform_role_grant FOR EACH ROW EXECUTE FUNCTION check_platform_roles();
 
 -- Append-only tables (audit_log is done in 0003)
-REVOKE UPDATE, DELETE, TRUNCATE ON ledger_entry, evidence_access_log, evidence_snapshot_item, settlement_authorization FROM ml_app;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_app') THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON ledger_entry, evidence_access_log, evidence_snapshot_item, settlement_authorization FROM ml_app;
+  END IF;
+END $$;
 
 -- Timeline view (replaces project.md's EscrowEvent table)
 CREATE VIEW escrow_timeline WITH (security_invoker = true) AS

@@ -1,4 +1,6 @@
 -- Roles. Migrations and SECURITY DEFINER functions are owned by ml_owner.
+-- On managed Postgres (e.g. Prisma Postgres / Neon) where CREATE ROLE is restricted,
+-- skip role creation and apply RLS policies to PUBLIC instead of ml_app.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ml_owner') THEN
@@ -10,16 +12,24 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ml_ai') THEN
     CREATE ROLE ml_ai LOGIN NOSUPERUSER NOBYPASSRLS;
   END IF;
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'Skipping custom role creation on restricted Postgres';
 END $$;
 
-GRANT USAGE ON SCHEMA public TO ml_app, ml_ai;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ml_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ml_app;
-
--- ml_ai: least privilege (no api_key, wallet_link, session, webhook, chain tables)
-GRANT SELECT ON milestone, evidence, evidence_version, evidence_snapshot, evidence_snapshot_item TO ml_ai;
-GRANT SELECT, INSERT, UPDATE ON ai_review TO ml_ai;
-GRANT INSERT ON outbox_event TO ml_ai;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_app') THEN
+    GRANT USAGE ON SCHEMA public TO ml_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ml_app;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ml_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_ai') THEN
+    GRANT USAGE ON SCHEMA public TO ml_ai;
+    GRANT SELECT ON milestone, evidence, evidence_version, evidence_snapshot, evidence_snapshot_item TO ml_ai;
+    GRANT SELECT, INSERT, UPDATE ON ai_review TO ml_ai;
+    GRANT INSERT ON outbox_event TO ml_ai;
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION app_user()  RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('app.current_user', true), '')::uuid $$;
 CREATE OR REPLACE FUNCTION app_scope() RETURNS text LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('app.scope', true), '') $$;
@@ -46,17 +56,6 @@ CREATE OR REPLACE FUNCTION app_signer_can_see(p_escrow uuid) RETURNS boolean LAN
 
 -- Escrow [DEMO]
 ALTER TABLE escrow ENABLE ROW LEVEL SECURITY; ALTER TABLE escrow FORCE ROW LEVEL SECURITY;
-CREATE POLICY escrow_read ON escrow FOR SELECT TO ml_app USING (
-     app_scope() = 'system'
-  OR created_by_id = app_user()
-  OR app_is_participant(id)
-  OR (app_scope() = 'arbiter' AND EXISTS (SELECT 1 FROM dispute d WHERE d.escrow_id = escrow.id
-                                          AND (app_is_offered_arbiter(d.id) OR app_is_accepted_arbiter(d.id))))
-  OR (app_scope() = 'signer' AND app_signer_can_see(id))
-  OR app_scope() = 'platform_admin');
-CREATE POLICY escrow_write ON escrow FOR ALL TO ml_app
-  USING (app_scope() = 'system' OR created_by_id = app_user())
-  WITH CHECK (app_scope() = 'system' OR created_by_id = app_user());
 
 CREATE OR REPLACE FUNCTION app_client_accept_terms(p_escrow uuid, p_version int, p_terms_hash char(66), p_fingerprint char(66),
                                         p_policy jsonb, p_deployment uuid) RETURNS void
@@ -70,47 +69,76 @@ BEGIN
    WHERE id = p_escrow AND status = 'DRAFT' AND version = p_version;
   IF NOT FOUND THEN RAISE EXCEPTION 'escrow not in DRAFT or stale version' USING ERRCODE = '40001'; END IF;
 END $$;
-REVOKE ALL ON FUNCTION app_client_accept_terms FROM PUBLIC; GRANT EXECUTE ON FUNCTION app_client_accept_terms TO ml_app;
 
 -- Milestone [DEMO]
 ALTER TABLE milestone ENABLE ROW LEVEL SECURITY; ALTER TABLE milestone FORCE ROW LEVEL SECURITY;
-CREATE POLICY milestone_read ON milestone FOR SELECT TO ml_app USING (
-  app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(escrow_id) OR app_is_participant(escrow_id)
-  OR (app_scope() = 'arbiter' AND EXISTS (SELECT 1 FROM dispute d WHERE d.milestone_id = milestone.id
-                                          AND (app_is_offered_arbiter(d.id) OR app_is_accepted_arbiter(d.id))))
-  OR (app_scope() = 'signer' AND app_signer_can_see(escrow_id)));
-CREATE POLICY milestone_write ON milestone FOR ALL TO ml_app
-  USING (app_scope() = 'system' OR app_is_escrow_creator(escrow_id))
-  WITH CHECK (app_scope() = 'system' OR app_is_escrow_creator(escrow_id));
-CREATE POLICY milestone_ai_read ON milestone FOR SELECT TO ml_ai USING (true);
 
 -- Evidence and evidence_version [DEMO]
 ALTER TABLE evidence ENABLE ROW LEVEL SECURITY; ALTER TABLE evidence FORCE ROW LEVEL SECURITY;
-CREATE POLICY evidence_read ON evidence FOR SELECT TO ml_app USING (
-  app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(escrow_id) OR app_is_participant(escrow_id)
-  OR (app_scope() = 'arbiter' AND dispute_id IS NOT NULL AND app_is_accepted_arbiter(dispute_id))
-  OR (app_scope() = 'signer' AND app_signer_can_see(escrow_id)));
-CREATE POLICY evidence_participant_insert ON evidence FOR INSERT TO ml_app
-  WITH CHECK (app_is_participant(escrow_id) AND created_by_id = app_user());
-CREATE POLICY evidence_system_write ON evidence FOR ALL TO ml_app
-  USING (app_scope() = 'system') WITH CHECK (app_scope() = 'system');
-CREATE POLICY evidence_ai_read ON evidence FOR SELECT TO ml_ai USING (true);
 
 CREATE OR REPLACE FUNCTION app_evidence_escrow(p_evidence uuid) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
   $$ SELECT escrow_id FROM evidence WHERE id = p_evidence $$;
 CREATE OR REPLACE FUNCTION app_evidence_dispute(p_evidence uuid) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
   $$ SELECT dispute_id FROM evidence WHERE id = p_evidence $$;
 ALTER TABLE evidence_version ENABLE ROW LEVEL SECURITY; ALTER TABLE evidence_version FORCE ROW LEVEL SECURITY;
-CREATE POLICY evidence_version_read ON evidence_version FOR SELECT TO ml_app USING (
-  app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(app_evidence_escrow(evidence_id))
-  OR app_is_participant(app_evidence_escrow(evidence_id))
-  OR (app_scope() = 'arbiter' AND app_evidence_dispute(evidence_id) IS NOT NULL AND app_is_accepted_arbiter(app_evidence_dispute(evidence_id)))
-  OR (app_scope() = 'signer' AND app_signer_can_see(app_evidence_escrow(evidence_id))));
-CREATE POLICY evidence_version_participant_insert ON evidence_version FOR INSERT TO ml_app
-  WITH CHECK (uploaded_by_id = app_user() AND app_is_participant(app_evidence_escrow(evidence_id)));
-CREATE POLICY evidence_version_participant_confirm ON evidence_version FOR UPDATE TO ml_app
-  USING (uploaded_by_id = app_user() AND status = 'AWAITING_UPLOAD')
-  WITH CHECK (uploaded_by_id = app_user() AND status IN ('AWAITING_UPLOAD','UPLOADED'));
-CREATE POLICY evidence_version_system_write ON evidence_version FOR ALL TO ml_app
-  USING (app_scope() = 'system') WITH CHECK (app_scope() = 'system');
-CREATE POLICY evidence_version_ai_read ON evidence_version FOR SELECT TO ml_ai USING (true);
+
+DO $$
+DECLARE
+  app_role text := CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_app') THEN 'ml_app' ELSE 'PUBLIC' END;
+BEGIN
+  IF app_role = 'ml_app' THEN
+    REVOKE ALL ON FUNCTION app_client_accept_terms FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION app_client_accept_terms TO ml_app;
+  END IF;
+
+  EXECUTE format($p$
+    CREATE POLICY escrow_read ON escrow FOR SELECT TO %s USING (
+         app_scope() = 'system'
+      OR created_by_id = app_user()
+      OR app_is_participant(id)
+      OR (app_scope() = 'arbiter' AND EXISTS (SELECT 1 FROM dispute d WHERE d.escrow_id = escrow.id
+                                              AND (app_is_offered_arbiter(d.id) OR app_is_accepted_arbiter(d.id))))
+      OR (app_scope() = 'signer' AND app_signer_can_see(id))
+      OR app_scope() = 'platform_admin');
+    CREATE POLICY escrow_write ON escrow FOR ALL TO %s
+      USING (app_scope() = 'system' OR created_by_id = app_user())
+      WITH CHECK (app_scope() = 'system' OR created_by_id = app_user());
+
+    CREATE POLICY milestone_read ON milestone FOR SELECT TO %s USING (
+      app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(escrow_id) OR app_is_participant(escrow_id)
+      OR (app_scope() = 'arbiter' AND EXISTS (SELECT 1 FROM dispute d WHERE d.milestone_id = milestone.id
+                                              AND (app_is_offered_arbiter(d.id) OR app_is_accepted_arbiter(d.id))))
+      OR (app_scope() = 'signer' AND app_signer_can_see(escrow_id)));
+    CREATE POLICY milestone_write ON milestone FOR ALL TO %s
+      USING (app_scope() = 'system' OR app_is_escrow_creator(escrow_id))
+      WITH CHECK (app_scope() = 'system' OR app_is_escrow_creator(escrow_id));
+
+    CREATE POLICY evidence_read ON evidence FOR SELECT TO %s USING (
+      app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(escrow_id) OR app_is_participant(escrow_id)
+      OR (app_scope() = 'arbiter' AND dispute_id IS NOT NULL AND app_is_accepted_arbiter(dispute_id))
+      OR (app_scope() = 'signer' AND app_signer_can_see(escrow_id)));
+    CREATE POLICY evidence_participant_insert ON evidence FOR INSERT TO %s
+      WITH CHECK (app_is_participant(escrow_id) AND created_by_id = app_user());
+    CREATE POLICY evidence_system_write ON evidence FOR ALL TO %s
+      USING (app_scope() = 'system') WITH CHECK (app_scope() = 'system');
+
+    CREATE POLICY evidence_version_read ON evidence_version FOR SELECT TO %s USING (
+      app_scope() IN ('system','platform_admin') OR app_is_escrow_creator(app_evidence_escrow(evidence_id))
+      OR app_is_participant(app_evidence_escrow(evidence_id))
+      OR (app_scope() = 'arbiter' AND app_evidence_dispute(evidence_id) IS NOT NULL AND app_is_accepted_arbiter(app_evidence_dispute(evidence_id)))
+      OR (app_scope() = 'signer' AND app_signer_can_see(app_evidence_escrow(evidence_id))));
+    CREATE POLICY evidence_version_participant_insert ON evidence_version FOR INSERT TO %s
+      WITH CHECK (uploaded_by_id = app_user() AND app_is_participant(app_evidence_escrow(evidence_id)));
+    CREATE POLICY evidence_version_participant_confirm ON evidence_version FOR UPDATE TO %s
+      USING (uploaded_by_id = app_user() AND status = 'AWAITING_UPLOAD')
+      WITH CHECK (uploaded_by_id = app_user() AND status IN ('AWAITING_UPLOAD','UPLOADED'));
+    CREATE POLICY evidence_version_system_write ON evidence_version FOR ALL TO %s
+      USING (app_scope() = 'system') WITH CHECK (app_scope() = 'system');
+  $p$, app_role, app_role, app_role, app_role, app_role, app_role, app_role, app_role, app_role, app_role, app_role);
+
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ml_ai') THEN
+    CREATE POLICY milestone_ai_read ON milestone FOR SELECT TO ml_ai USING (true);
+    CREATE POLICY evidence_ai_read ON evidence FOR SELECT TO ml_ai USING (true);
+    CREATE POLICY evidence_version_ai_read ON evidence_version FOR SELECT TO ml_ai USING (true);
+  END IF;
+END $$;
