@@ -1,0 +1,243 @@
+.ms-dispute-section {
+  background: #f6f5f2;
+  padding: 96px 24px;
+  border-bottom: 1px solid #e5e4df;
+}
+
+.ms-dispute-header {
+  max-width: 680px;
+  margin-bottom: 48px;
+}
+
+.ms-dispute-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 48px;
+  align-items: start;
+}
+
+.ms-dispute-steps {
+  display: flex;
+  flex-direction: column;
+}
+
+.ms-dispute-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid #e2dfd8;
+}
+
+.ms-dispute-step:last-of-type {
+  border-bottom: 1px solid #e2dfd8;
+}
+
+.ms-dispute-step__num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #111827;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ms-dispute-step__text {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #27272a;
+}
+
+.ms-dispute-link {
+  margin-top: 22px;
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-dispute-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.ms-dispute-report {
+  background: #ffffff;
+  border: 1px solid #e2dfd8;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+
+.ms-report-head {
+  padding: 20px 24px;
+  border-bottom: 1px solid #eceae4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ms-report-case {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.ms-report-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ms-report-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ms-report-status__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+.ms-report-table {
+  padding: 0 24px;
+}
+
+.ms-report-cols {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 0 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ms-report-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid #f1f0ec;
+}
+
+.ms-report-row__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 2px;
+}
+
+.ms-report-row__detail {
+  font-size: 12.5px;
+  color: #6b7280;
+}
+
+.ms-report-pill {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ms-report-pill--green {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.ms-report-pill--amber {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.ms-report-pill--neutral {
+  background: #f3f4f6;
+  color: #374151;
+  border: 1px solid #e5e7eb;
+}
+
+.ms-report-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 18px 24px;
+  background: #faf9f7;
+  border-top: 1px solid #eceae4;
+}
+
+.ms-report-note__label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #2563eb;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.ms-report-note__text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #52525b;
+}
+
+@media (max-width: 960px) {
+  .ms-dispute-layout {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ms-dispute-section {
+    padding: 64px 16px;
+  }
+
+  .ms-report-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ms-report-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .ms-report-foot {
+    grid-template-columns: 1fr;
+  }
+}

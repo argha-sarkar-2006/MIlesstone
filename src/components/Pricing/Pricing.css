@@ -1,0 +1,162 @@
+.ms-pricing-section {
+  background: #f6f5f2;
+  padding: 96px 24px;
+  border-bottom: 1px solid #e5e4df;
+}
+
+.ms-pricing-header {
+  max-width: 620px;
+  margin-bottom: 44px;
+}
+
+.ms-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.ms-pricing-card {
+  background: #ffffff;
+  border: 1px solid #e2dfd8;
+  border-radius: 14px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+}
+
+.ms-pricing-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ms-pricing-card__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ms-pricing-card__aud {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ms-pricing-card__price {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.ms-pricing-card__note {
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #6b7280;
+}
+
+.ms-pricing-card__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ms-pricing-card__item {
+  padding: 11px 0;
+  border-top: 1px solid #f1f0ec;
+  font-size: 13.5px;
+  color: #3f3f46;
+}
+
+.ms-pricing-btn {
+  width: 100%;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 11px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-pricing-btn--primary {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #2563eb;
+}
+
+.ms-pricing-btn--primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.ms-pricing-btn--outline {
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid #d4d4d8;
+}
+
+.ms-pricing-btn--outline:hover {
+  background: #f3f4f6;
+  border-color: #9ca3af;
+}
+
+.ms-fees-box {
+  background: #eeece7;
+  border: 1px solid #e2dfd8;
+  border-radius: 14px;
+  padding: 28px;
+}
+
+.ms-fees-title {
+  margin: 0 0 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ms-fees-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 28px;
+}
+
+.ms-fee-item__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 4px;
+}
+
+.ms-fee-item__desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #52525b;
+}
+
+@media (max-width: 960px) {
+  .ms-pricing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ms-fees-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ms-pricing-section {
+    padding: 64px 16px;
+  }
+
+  .ms-fees-grid {
+    grid-template-columns: 1fr;
+  }
+}

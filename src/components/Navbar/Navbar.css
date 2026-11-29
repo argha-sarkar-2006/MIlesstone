@@ -1,0 +1,211 @@
+.ms-navbar-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid #e5e7eb;
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.ms-navbar-wrap.is-scrolled {
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.05);
+}
+
+.ms-navbar {
+  max-width: 1200px;
+  margin: 0 auto;
+  height: 68px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.ms-navbar__brand {
+  text-decoration: none;
+  color: #111827;
+  flex-shrink: 0;
+}
+
+.ms-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #111827;
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.ms-logo--light {
+  color: #f8fafc;
+}
+
+.ms-logo__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
+.ms-navbar__links {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.ms-navbar__link {
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #4b5563;
+  transition: color 0.15s ease;
+  white-space: nowrap;
+}
+
+.ms-navbar__link:hover {
+  color: #111827;
+}
+
+.ms-navbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ms-btn-ghost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #374151;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ms-btn-ghost:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.ms-btn-primary {
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 8px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ms-btn-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.ms-btn-full {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 18px;
+}
+
+.ms-navbar__toggle {
+  display: none;
+  background: transparent;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ms-hamburger {
+  width: 18px;
+  height: 12px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.ms-hamburger span {
+  display: block;
+  height: 1.75px;
+  width: 100%;
+  background: #111827;
+  border-radius: 2px;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.ms-hamburger.is-open span:nth-child(1) {
+  transform: translateY(5px) rotate(45deg);
+}
+
+.ms-hamburger.is-open span:nth-child(2) {
+  opacity: 0;
+}
+
+.ms-hamburger.is-open span:nth-child(3) {
+  transform: translateY(-5px) rotate(-45deg);
+}
+
+.ms-mobile-drawer {
+  display: none;
+  background: #ffffff;
+  border-top: 1px solid #e5e7eb;
+  padding: 16px 24px 24px;
+}
+
+.ms-mobile-drawer__links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.ms-mobile-drawer__link {
+  text-decoration: none;
+  color: #1f2937;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 10px 8px;
+  border-radius: 8px;
+}
+
+.ms-mobile-drawer__link:hover {
+  background: #f3f4f6;
+}
+
+.ms-mobile-drawer__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 920px) {
+  .ms-navbar__links,
+  .ms-navbar__actions {
+    display: none;
+  }
+
+  .ms-navbar__toggle {
+    display: inline-flex;
+  }
+
+  .ms-mobile-drawer {
+    display: block;
+  }
+}

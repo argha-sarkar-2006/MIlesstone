@@ -1,0 +1,232 @@
+.ms-preview-section {
+  background: #141518;
+  color: #f8fafc;
+  padding: 96px 24px;
+}
+
+.ms-preview-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 40px;
+}
+
+.ms-preview-h2 {
+  margin: 0 0 14px;
+  font-size: clamp(28px, 3.2vw, 40px);
+  line-height: 1.15;
+  letter-spacing: -0.028em;
+  font-weight: 500;
+  color: #ffffff;
+  max-width: 560px;
+}
+
+.ms-preview-sub {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: #a1a1aa;
+  max-width: 560px;
+}
+
+.ms-preview-explore {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #e4e4e7;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-preview-explore:hover {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+.ms-preview-shell {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.ms-preview-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ms-preview-tab {
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #a1a1aa;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 11px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-preview-tab:hover {
+  color: #f4f4f5;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ms-preview-tab.is-active {
+  background: #202227;
+  border-color: #2e3138;
+  color: #ffffff;
+}
+
+.ms-preview-panel {
+  background: #ffffff;
+  color: #111827;
+  border-radius: 14px;
+  border: 1px solid #27272a;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.ms-preview-panel__head {
+  padding: 22px 28px;
+  border-bottom: 1px solid #eceef1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ms-preview-panel__eyebrow {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.ms-preview-panel__title {
+  font-size: 17px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ms-preview-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.ms-preview-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ms-preview-badge--green {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.ms-preview-badge--amber {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.ms-preview-badge--muted {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.ms-preview-rows {
+  padding: 0 28px;
+}
+
+.ms-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.ms-preview-row:last-child {
+  border-bottom: none;
+}
+
+.ms-preview-row__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 3px;
+}
+
+.ms-preview-row__detail {
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.ms-preview-row__val {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ms-preview-row__val--green {
+  color: #047857;
+}
+
+.ms-preview-row__val--amber {
+  color: #b45309;
+}
+
+.ms-preview-row__val--muted {
+  color: #6b7280;
+}
+
+@media (max-width: 860px) {
+  .ms-preview-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .ms-preview-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .ms-preview-sidebar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ms-preview-section {
+    padding: 64px 16px;
+  }
+
+  .ms-preview-panel__head,
+  .ms-preview-rows {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .ms-preview-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+}

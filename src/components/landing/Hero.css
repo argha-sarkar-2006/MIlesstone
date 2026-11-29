@@ -1,0 +1,419 @@
+/* ============================================================
+   Milestone – Hero Section
+   ============================================================ */
+.ms-hero {
+  background: linear-gradient(165deg, #0d1526 0%, #0b1121 60%, #0f1f3d 100%);
+  min-height: calc(100vh - 68px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 40px 60px;
+  position: relative;
+  overflow: hidden;
+}
+
+.ms-hero::before {
+  content: "";
+  position: absolute;
+  top: -120px;
+  right: -120px;
+  width: 600px;
+  height: 600px;
+  background: radial-gradient(circle, rgba(37,99,235,0.12) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.ms-hero::after {
+  content: "";
+  position: absolute;
+  bottom: -60px;
+  left: -60px;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, rgba(99,102,241,0.08) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.ms-hero-inner {
+  max-width: 1160px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 480px;
+  gap: 72px;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+}
+
+/* Left */
+.ms-hero-left {}
+
+.ms-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(37,99,235,0.15);
+  border: 1px solid rgba(37,99,235,0.3);
+  color: #93c5fd;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin-bottom: 28px;
+  text-transform: uppercase;
+}
+
+.ms-hero-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  background: #60a5fa;
+  border-radius: 50%;
+}
+
+.ms-hero-h1 {
+  font-size: clamp(32px, 4vw, 52px);
+  font-weight: 800;
+  color: #fff;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  margin: 0 0 20px;
+}
+
+.ms-hero-h1 span {
+  color: #60a5fa;
+}
+
+.ms-hero-desc {
+  font-size: 17px;
+  line-height: 1.7;
+  color: #94a3b8;
+  max-width: 520px;
+  margin: 0 0 36px;
+}
+
+.ms-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 44px;
+}
+
+.ms-btn-hero-primary {
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: #2563eb;
+  border: none;
+  padding: 13px 28px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-btn-hero-primary:hover {
+  background: #1d4ed8;
+  box-shadow: 0 6px 20px rgba(37,99,235,0.4);
+  transform: translateY(-1px);
+}
+
+.ms-btn-hero-secondary {
+  font-size: 15px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.18);
+  padding: 13px 28px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-btn-hero-secondary:hover {
+  background: rgba(255,255,255,0.13);
+  border-color: rgba(255,255,255,0.28);
+}
+
+.ms-hero-trust {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.ms-hero-trust-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.ms-hero-trust-check {
+  width: 18px;
+  height: 18px;
+  background: rgba(16,185,129,0.15);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #34d399;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* Right – card */
+.ms-hero-card {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 20px;
+  padding: 28px;
+  backdrop-filter: blur(10px);
+}
+
+.ms-hero-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.ms-hero-card-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.ms-hero-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f1f5f9;
+  letter-spacing: -0.02em;
+}
+
+.ms-hero-card-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(16,185,129,0.15);
+  border: 1px solid rgba(16,185,129,0.3);
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ms-hero-card-badge-dot {
+  width: 6px;
+  height: 6px;
+  background: #34d399;
+  border-radius: 50%;
+}
+
+.ms-hero-progress {
+  background: rgba(255,255,255,0.08);
+  border-radius: 999px;
+  height: 4px;
+  margin-bottom: 20px;
+}
+
+.ms-hero-progress-fill {
+  width: 56%;
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #60a5fa);
+  border-radius: 999px;
+}
+
+.ms-hero-milestone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.07);
+  margin-bottom: 8px;
+}
+
+.ms-hero-milestone:last-of-type { margin-bottom: 0; }
+
+.ms-hero-ms-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-bottom: 2px;
+}
+
+.ms-hero-ms-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.ms-hero-ms-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.ms-hero-ms-amount {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-hero-ms-status {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.ms-hero-ms-status.settled {
+  background: rgba(16,185,129,0.15);
+  color: #34d399;
+}
+
+.ms-hero-ms-status.active {
+  background: rgba(37,99,235,0.2);
+  color: #60a5fa;
+}
+
+.ms-hero-ms-status.pending {
+  background: rgba(100,116,139,0.2);
+  color: #94a3b8;
+}
+
+.ms-hero-card-footer {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255,255,255,0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ms-hero-card-footer-label {
+  font-size: 11px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-hero-card-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ms-hero-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.ms-hero-tag.green {
+  background: rgba(16,185,129,0.15);
+  color: #34d399;
+}
+
+.ms-hero-tag.amber {
+  background: rgba(245,158,11,0.15);
+  color: #fbbf24;
+}
+
+/* Stats strip */
+.ms-hero-stats {
+  max-width: 1160px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-top: 56px;
+  position: relative;
+  z-index: 1;
+}
+
+.ms-hero-stat {
+  background: rgba(255,255,255,0.03);
+  padding: 24px 28px;
+  text-align: center;
+}
+
+.ms-hero-stat-value {
+  font-size: 26px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -0.03em;
+  margin-bottom: 4px;
+}
+
+.ms-hero-stat-label {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .ms-hero-inner {
+    grid-template-columns: 1fr 400px;
+    gap: 48px;
+  }
+}
+
+@media (max-width: 860px) {
+  .ms-hero {
+    padding: 60px 32px 48px;
+  }
+  .ms-hero-inner {
+    grid-template-columns: 1fr;
+    gap: 40px;
+  }
+  .ms-hero-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 540px) {
+  .ms-hero {
+    padding: 44px 20px 40px;
+  }
+  .ms-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ms-hero-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+  .ms-hero-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

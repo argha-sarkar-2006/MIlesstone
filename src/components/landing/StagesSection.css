@@ -1,0 +1,192 @@
+/* ============================================================
+   Milestone – Stages Section (Before/During/If It Goes Wrong)
+   ============================================================ */
+.ms-stages {
+  background: #fff;
+  padding: 80px 40px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ms-stages-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+.ms-stages-header {
+  text-align: center;
+  margin-bottom: 56px;
+}
+
+.ms-section-label {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #2563eb;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 16px;
+}
+
+.ms-stages-heading {
+  font-size: clamp(24px, 3vw, 36px);
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.025em;
+  margin: 0 0 14px;
+  line-height: 1.2;
+}
+
+.ms-stages-desc {
+  font-size: 16px;
+  color: #64748b;
+  line-height: 1.65;
+  max-width: 580px;
+  margin: 0 auto;
+}
+
+.ms-stages-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+}
+
+.ms-stage-card {
+  border-radius: 16px;
+  padding: 32px 28px;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.ms-stage-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.08);
+}
+
+.ms-stage-card.before {
+  background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+  border-color: #bbf7d0;
+}
+
+.ms-stage-card.during {
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  border-color: #bfdbfe;
+}
+
+.ms-stage-card.wrong {
+  background: linear-gradient(135deg, #fff7ed 0%, #fed7aa 100%);
+  border-color: #fdba74;
+}
+
+.ms-stage-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 20px;
+}
+
+.ms-stage-card.before .ms-stage-tag {
+  background: rgba(22,163,74,0.12);
+  color: #15803d;
+}
+
+.ms-stage-card.during .ms-stage-tag {
+  background: rgba(37,99,235,0.12);
+  color: #1d4ed8;
+}
+
+.ms-stage-card.wrong .ms-stage-tag {
+  background: rgba(234,88,12,0.12);
+  color: #c2410c;
+}
+
+.ms-stage-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.ms-stage-card.before .ms-stage-icon {
+  background: rgba(22,163,74,0.15);
+  color: #16a34a;
+}
+
+.ms-stage-card.during .ms-stage-icon {
+  background: rgba(37,99,235,0.15);
+  color: #2563eb;
+}
+
+.ms-stage-card.wrong .ms-stage-icon {
+  background: rgba(234,88,12,0.15);
+  color: #ea580c;
+}
+
+.ms-stage-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 10px;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.ms-stage-text {
+  font-size: 14px;
+  color: #475569;
+  line-height: 1.65;
+  margin: 0 0 20px;
+}
+
+.ms-stage-bullets {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-stage-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  color: #374151;
+  line-height: 1.5;
+}
+
+.ms-stage-bullet-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 5px;
+}
+
+.ms-stage-card.before .ms-stage-bullet-dot { background: #16a34a; }
+.ms-stage-card.during .ms-stage-bullet-dot { background: #2563eb; }
+.ms-stage-card.wrong .ms-stage-bullet-dot { background: #ea580c; }
+
+@media (max-width: 860px) {
+  .ms-stages { padding: 60px 32px; }
+  .ms-stages-grid { grid-template-columns: 1fr; gap: 16px; }
+}
+
+@media (max-width: 540px) {
+  .ms-stages { padding: 48px 20px; }
+}

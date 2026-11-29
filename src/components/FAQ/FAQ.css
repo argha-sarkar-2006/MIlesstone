@@ -1,0 +1,105 @@
+.ms-faq-section {
+  background: #ffffff;
+  padding: 96px 24px;
+}
+
+.ms-faq-layout {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 64px;
+  align-items: start;
+}
+
+.ms-faq-left {
+  position: sticky;
+  top: 96px;
+}
+
+.ms-faq-ask {
+  margin-top: 20px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-faq-ask:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.ms-faq-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ms-faq-item {
+  border-top: 1px solid #e5e7eb;
+}
+
+.ms-faq-item:last-child {
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.ms-faq-trigger {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 20px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-faq-q {
+  font-size: 15px;
+  font-weight: 500;
+  color: #111827;
+  line-height: 1.4;
+}
+
+.ms-faq-trigger:hover .ms-faq-q {
+  color: #2563eb;
+}
+
+.ms-faq-icon {
+  font-size: 18px;
+  color: #6b7280;
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+}
+
+.ms-faq-a {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #52525b;
+  max-width: 640px;
+}
+
+@media (max-width: 900px) {
+  .ms-faq-layout {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+
+  .ms-faq-left {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .ms-faq-section {
+    padding: 64px 16px;
+  }
+}

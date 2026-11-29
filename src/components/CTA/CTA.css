@@ -1,0 +1,77 @@
+.ms-cta-section {
+  background: #141518;
+  color: #ffffff;
+  padding: 96px 24px;
+  border-bottom: 1px solid #24262c;
+}
+
+.ms-cta-inner {
+  max-width: 680px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.ms-cta-title {
+  margin: 0 0 16px;
+  font-size: clamp(30px, 3.6vw, 44px);
+  line-height: 1.15;
+  letter-spacing: -0.028em;
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.ms-cta-desc {
+  margin: 0 auto 32px;
+  max-width: 520px;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: #a1a1aa;
+}
+
+.ms-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.ms-cta-btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #2563eb;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 12px 24px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.ms-cta-btn-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+.ms-cta-btn-secondary {
+  background: transparent;
+  color: #e4e4e7;
+  border: 1px solid #3f3f46;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 12px 24px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-cta-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: #52525b;
+}
+
+@media (max-width: 640px) {
+  .ms-cta-section {
+    padding: 72px 16px;
+  }
+}

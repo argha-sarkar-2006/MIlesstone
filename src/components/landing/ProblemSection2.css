@@ -1,0 +1,151 @@
+/* ============================================================
+   Milestone – Problem Section
+   ============================================================ */
+.ms-problem {
+  background: #f8fafc;
+  padding: 80px 40px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ms-problem-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+.ms-problem-header {
+  text-align: center;
+  margin-bottom: 56px;
+}
+
+.ms-problem-heading {
+  font-size: clamp(24px, 3vw, 36px);
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.025em;
+  margin: 0 0 14px;
+  line-height: 1.2;
+}
+
+.ms-problem-desc {
+  font-size: 16px;
+  color: #64748b;
+  line-height: 1.65;
+  max-width: 580px;
+  margin: 0 auto;
+}
+
+.ms-problem-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.ms-problem-col {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 36px 32px;
+  box-shadow: 0 1px 4px rgba(15,23,42,0.05);
+  transition: box-shadow 0.2s;
+}
+
+.ms-problem-col:hover {
+  box-shadow: 0 8px 24px rgba(15,23,42,0.08);
+}
+
+.ms-problem-col-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.ms-problem-col.freelancer .ms-problem-col-icon {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.ms-problem-col.client .ms-problem-col-icon {
+  background: #faf5ff;
+  color: #7c3aed;
+}
+
+.ms-problem-col-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.ms-problem-col.freelancer .ms-problem-col-eyebrow { color: #2563eb; }
+.ms-problem-col.client .ms-problem-col-eyebrow { color: #7c3aed; }
+
+.ms-problem-col-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 8px;
+  letter-spacing: -0.02em;
+}
+
+.ms-problem-col-subtitle {
+  font-size: 14px;
+  color: #64748b;
+  margin: 0 0 24px;
+  line-height: 1.55;
+}
+
+.ms-problem-items {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ms-problem-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid #f1f5f9;
+  background: #fafafa;
+}
+
+.ms-problem-item-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #fef2f2;
+  color: #ef4444;
+}
+
+.ms-problem-item-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  margin-bottom: 3px;
+}
+
+.ms-problem-item-desc {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .ms-problem { padding: 60px 32px; }
+  .ms-problem-cols { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 540px) {
+  .ms-problem { padding: 48px 20px; }
+  .ms-problem-col { padding: 28px 24px; }
+}
