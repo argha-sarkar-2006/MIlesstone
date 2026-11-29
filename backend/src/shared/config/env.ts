@@ -145,7 +145,10 @@ export const coreEnvSchema = baseSchema
 export const aiEnvSchema = baseSchema.extend({
   S3_READONLY_ACCESS_KEY_ID: z.string().min(1),
   S3_READONLY_SECRET_ACCESS_KEY: z.string().min(1),
-  ANTHROPIC_API_KEY: z.string().min(1),
+  AI_PROVIDER: z.enum(["qwen", "anthropic"]).default("qwen"),
+  QWEN_API_KEY: z.string().optional().default(""),
+  QWEN_BASE_URL: z.string().url().default("https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),
+  ANTHROPIC_API_KEY: z.string().optional().default(""),
   AI_MODEL: z.string().default("claude-opus-4-5"),
   AI_PROMPT_VERSION: z.string().default("review-v1"),
   AI_EFFORT: z.enum(["low", "medium", "high"]).default("high"),
@@ -155,7 +158,7 @@ export const aiEnvSchema = baseSchema.extend({
 
 const FORBIDDEN_BY_ROLE: Record<ProcessRole, string[]> = {
   web: ["AUTOMATION_RELAYER_KEY", "EVIDENCE_ANCHOR_RELAYER_KEY", "ANTHROPIC_API_KEY"],
-  core: ["ANTHROPIC_API_KEY"],
+  core: ["ANTHROPIC_API_KEY", "QWEN_API_KEY"],
   ai: [
     "RPC_URL",
     "RPC_URL_FALLBACK",

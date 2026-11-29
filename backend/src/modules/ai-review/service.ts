@@ -5,7 +5,7 @@ import { AcceptanceCriterionSchema } from "../../shared/http/schemas";
 import { keccak256Canonical } from "../../shared/canonical";
 import { QUEUES } from "../../shared/queue/names";
 import { getEvidenceBuffer, getEvidenceBucket } from "../evidence";
-import { runClaudeReview } from "./adapter.claude";
+import { runAIReview } from "./index";
 import { buildCanonicalAIReport } from "./report";
 
 export async function processAIReviewJob(aiReviewId: string): Promise<void> {
@@ -14,7 +14,13 @@ export async function processAIReviewJob(aiReviewId: string): Promise<void> {
     const row = await tx.aIReview.findUnique({
       where: { id: aiReviewId },
       include: {
-        milestone: { include: { escrow: true } },
+        milestone: {
+          include: {
+            escrow: true,
+            clientObjections: { orderBy: { createdAt: "desc" }, take: 5 },
+          },
+        },
+        dispute: true,
         submission: true,
         snapshot: { include: { items: { include: { evidenceVersion: true } } } },
       },
@@ -62,12 +68,35 @@ export async function processAIReviewJob(aiReviewId: string): Promise<void> {
     });
   }
 
-  let res: Awaited<ReturnType<typeof runClaudeReview>>;
+  const policyParts = [
+    review.milestone.escrow.description ? `Escrow policy/scope: ${review.milestone.escrow.description}` : null,
+    review.milestone.description ? `Milestone policy/scope: ${review.milestone.description}` : null,
+  ].filter((v): v is string => Boolean(v));
+
+  const disputeContext =
+    review.dispute || review.milestone.clientObjections.length > 0 || policyParts.length > 0
+      ? {
+          disputeId: review.dispute?.id,
+          origin: review.dispute?.origin,
+          ticketReason:
+            review.submission?.rejectionReason ??
+            review.milestone.clientObjections[0]?.reason ??
+            null,
+          policySummary: policyParts.join("\n") || null,
+          objections: review.milestone.clientObjections.map((o) => ({
+            reason: o.reason,
+            createdAt: o.createdAt.toISOString(),
+          })),
+        }
+      : null;
+
+  let res: Awaited<ReturnType<typeof runAIReview>>;
   try {
-    res = await runClaudeReview({
+    res = await runAIReview({
       criteria: criteria.map((c) => ({ id: c.id, text: c.text, kind: c.kind })),
       evidenceItems,
       submissionNotes: review.submission?.notes ?? null,
+      disputeContext,
     });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);

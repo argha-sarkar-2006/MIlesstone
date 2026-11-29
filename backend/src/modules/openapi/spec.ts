@@ -932,6 +932,35 @@ export function buildOpenApiDocument(serverUrl?: string) {
         responses: stdResponses("200", "Dispute detail"),
       },
     },
+    "/api/v1/disputes/{id}/ai-review": {
+      get: {
+        tags: ["Disputes & AI Review"],
+        summary: "List AI dispute reviews (ticket vs. policy vs. evidence) for a dispute",
+        operationId: "listDisputeAIReviews",
+        security: sessionOrApiKeySecurity,
+        parameters: [uuidParam()],
+        responses: stdResponses("200", "Dispute AI reviews"),
+      },
+      post: {
+        tags: ["Disputes & AI Review"],
+        summary: "Run or queue Qwen/AI dispute assessment comparing raised ticket, policy, and evidence",
+        operationId: "runDisputeAIReview",
+        security: sessionOrApiKeySecurity,
+        parameters: [uuidParam(), idempotencyHeader],
+        requestBody: {
+          schema: {
+            type: "object",
+            properties: {
+              ticketReason: { type: "string", maxLength: 4000 },
+              policyNotes: { type: "string", maxLength: 4000 },
+              mode: { type: "string", enum: ["auto", "sync", "async"], default: "auto" },
+              promptVersion: { type: "string", maxLength: 64 },
+            },
+          },
+        },
+        responses: stdResponses("200", "AI dispute assessment result or queued job"),
+      },
+    },
     "/api/v1/disputes/{id}/offers/prepare": {
       post: {
         tags: ["Disputes & AI Review"],

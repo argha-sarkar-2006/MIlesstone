@@ -7,13 +7,14 @@ Built at **DEV</>NEXUS** by **Team Dark Matter** · Blockchain & Cybersecurity t
 
 > ⚠️ **Hackathon MVP. Testnet money only (Ethereum Sepolia).** Not audited and not for mainnet. Production fiat would be held by a licensed payment partner, never by MilestoneLock.
 
-**Live on Sepolia: 3 contracts, one per workflow**
+**Live on Sepolia: 3 core contracts + `CaseRegistry` (INR proof notarization)**
 
 | Contract | Address |
 |---|---|
-| `MilestoneEscrow` (vault) | [`0x2fE4a99CD8644184F002A13c5983d6c85D323f40`](https://sepolia.etherscan.io/address/0x2fE4a99CD8644184F002A13c5983d6c85D323f40) |
-| `DisputeResolver` | [`0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9`](https://sepolia.etherscan.io/address/0x4571650e1e88F38856dEa4e77c5C47c7939E4bD9) |
-| `EvidenceRegistry` | [`0x4EE921e1005C309Df681E667CFc03F302629dbFb`](https://sepolia.etherscan.io/address/0x4EE921e1005C309Df681E667CFc03F302629dbFb) |
+| `MilestoneEscrow` (vault) | [`0x35fefaDe9c239EA79996be582242B3AFA38B2eeD`](https://sepolia.etherscan.io/address/0x35fefaDe9c239EA79996be582242B3AFA38B2eeD) |
+| `DisputeResolver` | [`0x472E68150b802aAdC77d447F89169344Bf034F6A`](https://sepolia.etherscan.io/address/0x472E68150b802aAdC77d447F89169344Bf034F6A) |
+| `EvidenceRegistry` | [`0x453494423f92d40e56b6989cDD02CBBD0d1c1F57`](https://sepolia.etherscan.io/address/0x453494423f92d40e56b6989cDD02CBBD0d1c1F57) |
+| `CaseRegistry` (INR proofs) | [`0xe0Dd21bf8C38A797Ab910C03Be28557E7f4363a7`](https://sepolia.etherscan.io/address/0xe0Dd21bf8C38A797Ab910C03Be28557E7f4363a7) |
 
 **Backend API Documentation (Swagger / OpenAPI 3.0.3):**
 - **Swagger UI:** [`http://localhost:3000/docs`](http://localhost:3000/docs) (redirect alias: [`http://localhost:3000/api/v1/docs`](http://localhost:3000/api/v1/docs))
@@ -127,11 +128,11 @@ flowchart TD
 |---|---|---|
 | Account & wallet link → agreement & invite | Backend (Postgres) | Off-chain `DRAFT` escrow, expiring invite token (`ESCROW_CLIENT`, `ESCROW_FREELANCER`, `PLATFORM_ARBITER`) |
 | Parties accept agreement | Freelancer's wallet | `accept(id)` starts milestone 0's deadline |
-| Client funds escrow → funding confirmed? | Client's wallet + indexer | `createEscrow(...)` with `msg.value == sum`; confirmed by the `EscrowCreated` event |
-| Submit deliverables & evidence | Private storage + freelancer's wallet | Malware scan, SHA-256 per file, `submitProof(id, ref)`, `anchorEvidence(id, i, root)` |
-| Approved? (Yes / Revision / No) | Client's wallet | `approve(id)`; `reject(id, reason)`: 1st = revision, 2nd = dispute |
+| Client funds escrow → funding confirmed? | Client's wallet + indexer (or Cashfree Sandbox INR) | `createEscrow(...)` with `msg.value == sum` (`EscrowCreated` event), or `PROVIDER_INR` Cashfree PG order + `verify-funding` |
+| Submit deliverables & evidence | Private storage + freelancer's wallet / relayer | Malware scan, SHA-256 per file, `submitProof(id, ref)`, `anchorEvidence(...)` (Sepolia `EvidenceRegistry` or `CaseRegistry`) |
+| Approved? (Yes / Revision / No) | Client's wallet (or INR provider action) | `approve(id)`; `reject(id, reason)`: 1st = revision, 2nd = dispute |
 | Negotiation & counter offers | Both wallets | `proposeOffer(id, freelancerAmount)` → `acceptOffer(id)` (counterparty only) |
-| AI evidence assessment | AI worker (Claude API, advisory) | `recordAIReview(id, reportHash, eligible)`: hash only, no funds move |
+| AI evidence assessment | AI worker / OpenAPI (`POST /api/v1/disputes/{id}/ai-review`, Qwen or Claude) | Compares raised dispute ticket, policy/terms & evidence; `recordAIReview(id, reportHash, eligible)` (hash only, no funds move) |
 | Policy-authorized automatic resolution | Keeper (`AUTOMATION_ROLE`) | `autoRelease(id, true)`: only when every eligibility condition & consent holds |
 | Signed ruling → independent signer → valid? | Arbiter + signer wallets (EIP-712) | `resolveDispute(ruling, arbiterSig, signerSig)`: two different keys, nonce + deadline, executes once |
 | Execute → verify & reconcile | Contract + indexer | Credits recorded, then `withdraw()`; reconciliation checks `getMilestones` |
@@ -229,8 +230,8 @@ flowchart TB
 | Data | PostgreSQL + Prisma 6 with creator/participant Row-Level Security (`0002_rls`), append-only audit log (`0003_audit_append_only`), and invariant triggers (`0004_invariants`) |
 | Jobs | Redis + BullMQ fed by a transactional outbox (idempotent, retryable) |
 | Evidence | Private S3-compatible storage (MinIO locally), ClamAV/stub malware scan, isolated extraction worker, SHA-256, frozen Merkle snapshots |
-| AI | Claude API: strict JSON findings with model/prompt hashes and isolated boundaries (enforced by ESLint boundary rules) |
-| Payments | `SepoliaSettlementAdapter` for the MVP, `LicensedPaymentSettlementAdapter` stub for future fiat |
+| AI | Qwen (ModelScope / DashScope) or Claude API: strict JSON findings comparing dispute ticket, policy, and evidence with model/prompt hashes and isolated boundaries |
+| Payments | `SepoliaSettlementAdapter` for Sepolia ETH; `CashfreeSandboxAdapter` (PG + Payouts V2 in INR) with Sepolia `CaseRegistry` proof anchoring |
 
 ---
 
