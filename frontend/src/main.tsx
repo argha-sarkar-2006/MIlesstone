@@ -7,9 +7,7 @@ import type { DashboardRole } from "./data/navigationData";
 import AdminApp from "./roles/admin/index";
 import ClientApp from "./roles/client/index";
 import FreelancerApp from "./roles/freelancer/index";
-import "./styles/tokens.css";
-import "./styles/layout.css";
-import "./styles/components.css";
+import "./styles/tailwind.css";
 
 function allowedRoleFromSession(session: AuthSessionData): DashboardRole {
   const isPlatformAdmin = session.platformRoles.some((g) => g.role === "SUPER_ADMIN");

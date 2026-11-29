@@ -1,3 +1,4 @@
+@layer components {
 /* Cards */
 .card {
   background: var(--bg-card);
@@ -1039,12 +1040,13 @@
 
 .modal-card {
   width: 100%;
-  max-width: 500px;
+  max-width: 720px;
+  max-height: calc(100vh - 40px);
   background: #ffffff;
   border-radius: 14px;
   border: 1px solid var(--border-default);
   box-shadow: var(--shadow-popover);
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .modal-header {
@@ -1377,6 +1379,113 @@
   font-size: 13px;
 }
 
+.form-field small {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.form-grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.form-section-heading > div {
+  display: grid;
+  gap: 2px;
+}
+
+.form-section-heading strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.form-section-heading span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.draft-milestone {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-hover);
+}
+
+.draft-milestone legend {
+  padding: 0 6px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.draft-criterion {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: white;
+}
+
+.draft-remove {
+  justify-self: end;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--red-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.consent-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.consent-field input {
+  margin-top: 3px;
+  accent-color: var(--blue-600);
+}
+
+.consent-field span {
+  display: grid;
+  gap: 3px;
+}
+
+.consent-field strong {
+  color: var(--text-primary);
+}
+
+.consent-field small {
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+@media (max-width: 560px) {
+  .form-grid-two {
+    grid-template-columns: 1fr;
+  }
+}
+
 .login-submit {
   width: 100%;
   margin-top: 4px;
@@ -1435,4 +1544,5 @@
   background: var(--blue-600);
   border-color: var(--blue-600);
   color: #ffffff;
+}
 }

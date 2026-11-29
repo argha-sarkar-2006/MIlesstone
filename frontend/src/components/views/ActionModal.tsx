@@ -26,17 +26,45 @@ type Props = {
   onConfirm: (actionName: string) => void;
 };
 
+type DraftCriterion = {
+  id: string;
+  text: string;
+  kind: "OBJECTIVE" | "SUBJECTIVE";
+  checkType: "FILE_PRESENT" | "FILE_COUNT_MIN";
+  mime: string;
+  fileCount: string;
+};
+
+type DraftMilestone = {
+  title: string;
+  description: string;
+  amountWei: string;
+  criteria: DraftCriterion[];
+};
+
+const makeCriterion = (): DraftCriterion => ({
+  id: crypto.randomUUID(),
+  text: "",
+  kind: "SUBJECTIVE",
+  checkType: "FILE_PRESENT",
+  mime: "application/pdf",
+  fileCount: "1",
+});
+
+const makeMilestone = (): DraftMilestone => ({ title: "", description: "", amountWei: "", criteria: [makeCriterion()] });
+
 export function ActionModal({ modal, onClose, onConfirm }: Props) {
-  const { status, linkWalletWithBrowser } = useAuth();
+  const { status, linkWalletWithBrowser, session } = useAuth();
   const liveCtx = useLiveDashboard();
   const isLiveAction = status === "authenticated" && Boolean(modal?.liveKind);
 
-  const [escrowTitle, setEscrowTitle] = useState("Website Redesign MVP");
+  const [escrowTitle, setEscrowTitle] = useState("");
   const [escrowRail, setEscrowRail] = useState<"PROVIDER_INR" | "TESTNET_SEPOLIA">("PROVIDER_INR");
-  const [milestoneTitle, setMilestoneTitle] = useState("UI Prototype & Code");
-  const [amountInr, setAmountInr] = useState("1000.00");
-  const [amountWei, setAmountWei] = useState("5000000000000000");
-  const [autoResolve, setAutoResolve] = useState(true);
+  const [escrowDescription, setEscrowDescription] = useState("");
+  const [workDays, setWorkDays] = useState("7");
+  const [reviewDays, setReviewDays] = useState("3");
+  const [milestones, setMilestones] = useState<DraftMilestone[]>([makeMilestone()]);
+  const [autoResolve, setAutoResolve] = useState(false);
   const [apiKeyName, setApiKeyName] = useState("Dashboard Automation Key");
   const [webhookUrl, setWebhookUrl] = useState("https://example.com/webhooks/milestonelock");
   const [submitting, setSubmitting] = useState(false);
@@ -45,6 +73,15 @@ export function ActionModal({ modal, onClose, onConfirm }: Props) {
   useEffect(() => {
     setErrMsg(null);
     setSubmitting(false);
+    if (modal?.liveKind === "create_escrow") {
+      setEscrowTitle("");
+      setEscrowRail("PROVIDER_INR");
+      setEscrowDescription("");
+      setWorkDays("7");
+      setReviewDays("3");
+      setMilestones([makeMilestone()]);
+      setAutoResolve(false);
+    }
   }, [modal]);
 
   if (!modal) return null;
@@ -61,32 +98,58 @@ export function ActionModal({ modal, onClose, onConfirm }: Props) {
     setErrMsg(null);
     try {
       if (modal.liveKind === "create_escrow") {
-        const minorAmount =
-          escrowRail === "PROVIDER_INR" ? inrRupeesToPaise(amountInr) : amountWei.trim();
+        const linkedWallet = session?.wallets[0];
+        if (escrowRail === "TESTNET_SEPOLIA" && !linkedWallet) {
+          throw new Error("Link a wallet in Settings before creating a client escrow draft.");
+        }
+        const workWindowSeconds = Math.floor(Number(workDays) * 86400);
+        const reviewWindowSeconds = Math.floor(Number(reviewDays) * 86400);
+        if (!Number.isFinite(workWindowSeconds) || workWindowSeconds < 60 || workWindowSeconds > 90 * 86400) {
+          throw new Error("Work window must be between 1 minute and 90 days.");
+        }
+        if (!Number.isFinite(reviewWindowSeconds) || reviewWindowSeconds < 60 || reviewWindowSeconds > 90 * 86400) {
+          throw new Error("Review window must be between 1 minute and 90 days.");
+        }
+        const preparedMilestones = milestones.map((milestone, index) => {
+          const amount = escrowRail === "PROVIDER_INR"
+            ? inrRupeesToPaise(milestone.amountWei)
+            : milestone.amountWei.trim();
+          if (!/^[1-9]\d{0,38}$/.test(amount) || BigInt(amount) > (1n << 128n) - 1n) {
+            throw new Error(`Milestone ${index + 1} amount must be positive and fit the selected settlement rail.`);
+          }
+          const acceptanceCriteria = milestone.criteria.map((criterion, criterionIndex) => {
+            const text = criterion.text.trim();
+            if (!text) throw new Error(`Add acceptance criteria ${criterionIndex + 1} for milestone ${index + 1}.`);
+            const checkMethod = criterion.kind === "SUBJECTIVE"
+              ? null
+              : criterion.checkType === "FILE_COUNT_MIN"
+                ? { type: "FILE_COUNT_MIN" as const, n: Number(criterion.fileCount) }
+                : { type: "FILE_PRESENT" as const, mime: criterion.mime.trim() };
+            if (criterion.kind === "OBJECTIVE" && criterion.checkType === "FILE_COUNT_MIN" && (!Number.isInteger(Number(criterion.fileCount)) || Number(criterion.fileCount) < 1 || Number(criterion.fileCount) > 20)) {
+              throw new Error(`Objective file count for milestone ${index + 1} must be between 1 and 20.`);
+            }
+            if (criterion.kind === "OBJECTIVE" && criterion.checkType === "FILE_PRESENT" && !criterion.mime.trim()) {
+              throw new Error(`Choose a MIME type for the objective criteria on milestone ${index + 1}.`);
+            }
+            return { id: criterion.id, text, kind: criterion.kind, checkMethod };
+          });
+          return {
+            title: milestone.title.trim(),
+            description: milestone.description.trim() || undefined,
+            amountWei: amount,
+            acceptanceCriteria,
+          };
+        });
         const created = await createEscrowDraft({
           title: escrowTitle.trim(),
+          description: escrowDescription.trim() || undefined,
           rail: escrowRail,
           autoResolveEnabled: autoResolve,
-          workWindowSeconds: 86400,
-          reviewWindowSeconds: 86400,
-          milestones: [
-            {
-              title: milestoneTitle.trim(),
-              amountWei: minorAmount,
-              acceptanceCriteria: [
-                {
-                  id: "c1",
-                  text: "Deliver verified PDF/ZIP specification",
-                  kind: "OBJECTIVE",
-                  checkMethod: { type: "FILE_PRESENT", mime: "application/pdf" },
-                },
-              ],
-            },
-          ],
+          workWindowSeconds,
+          reviewWindowSeconds,
+          milestones: preparedMilestones,
         });
-        completeLive(
-          `Created ${escrowRail === "PROVIDER_INR" ? "Cashfree INR Sandbox" : "Sepolia"} draft "${created.title ?? escrowTitle.trim()}" (${created.status})`
-        );
+        completeLive(`Created ${escrowRail === "PROVIDER_INR" ? "Cashfree INR Sandbox" : "Sepolia"} escrow draft "${escrowTitle.trim()}" (${created.status}). Invite a freelancer from Agreements before accepting terms.`);
       } else if (modal.liveKind === "create_api_key") {
         const created = await createApiKey({
           name: apiKeyName.trim(),
@@ -139,6 +202,9 @@ export function ActionModal({ modal, onClose, onConfirm }: Props) {
 
               {modal.liveKind === "create_escrow" && (
                 <>
+                  <div className="info-callout">
+                    This creates an unfunded escrow draft. Add a freelancer from Agreements and review the terms before funding.
+                  </div>
                   <label className="form-field">
                     <span>Settlement Rail</span>
                     <select
@@ -150,34 +216,108 @@ export function ActionModal({ modal, onClose, onConfirm }: Props) {
                     </select>
                   </label>
                   <label className="form-field">
-                    <span>Escrow / Project Title</span>
-                    <input value={escrowTitle} onChange={(e) => setEscrowTitle(e.target.value)} required minLength={2} />
+                    <span>Project name</span>
+                    <input value={escrowTitle} onChange={(e) => setEscrowTitle(e.target.value)} required minLength={2} maxLength={160} placeholder="e.g. Customer portal redesign" />
                   </label>
                   <label className="form-field">
-                    <span>Milestone 1 Title</span>
-                    <input value={milestoneTitle} onChange={(e) => setMilestoneTitle(e.target.value)} required minLength={1} />
+                    <span>Project scope</span>
+                    <textarea value={escrowDescription} onChange={(e) => setEscrowDescription(e.target.value)} rows={3} maxLength={4000} placeholder="Describe the goal, deliverables, and anything the freelancer should know." />
                   </label>
-                  {escrowRail === "PROVIDER_INR" ? (
+                  <div className="form-grid-two">
                     <label className="form-field">
-                      <span>Milestone 1 Amount (₹ INR — Cashfree Sandbox)</span>
-                      <input
-                        value={amountInr}
-                        onChange={(e) => setAmountInr(e.target.value)}
-                        required
-                        pattern="^\d+(\.\d{1,2})?$"
-                        placeholder="1000.00"
-                      />
+                      <span>Work window (days)</span>
+                      <input type="number" min="1" max="90" step="1" value={workDays} onChange={(e) => setWorkDays(e.target.value)} required />
                     </label>
-                  ) : (
                     <label className="form-field">
-                      <span>Milestone 1 Amount (wei)</span>
-                      <input value={amountWei} onChange={(e) => setAmountWei(e.target.value)} required pattern="^[1-9][0-9]*$" />
+                      <span>Client review window (days)</span>
+                      <input type="number" min="1" max="90" step="1" value={reviewDays} onChange={(e) => setReviewDays(e.target.value)} required />
                     </label>
-                  )}
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                  </div>
+
+                  <div className="form-section-heading">
+                    <div><strong>Milestones</strong><span>{escrowRail === "PROVIDER_INR" ? "Amounts are in INR." : "Amounts are test ETH in wei."}</span></div>
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={milestones.length >= 20} onClick={() => setMilestones((items) => [...items, makeMilestone()])}>Add milestone</button>
+                  </div>
+
+                  {milestones.map((milestone, index) => (
+                    <fieldset className="draft-milestone" key={index}>
+                      <legend>Milestone {index + 1}</legend>
+                      {milestones.length > 1 && <button type="button" className="draft-remove" aria-label={`Remove milestone ${index + 1}`} onClick={() => setMilestones((items) => items.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>}
+                      <label className="form-field">
+                        <span>Milestone name</span>
+                        <input value={milestone.title} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, title: e.target.value } : item))} required minLength={1} maxLength={120} placeholder="e.g. Design system and key screens" />
+                      </label>
+                      <label className="form-field">
+                        <span>Deliverable details <small>(optional)</small></span>
+                        <textarea value={milestone.description} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, description: e.target.value } : item))} rows={2} maxLength={2000} placeholder="What should be delivered for this milestone?" />
+                      </label>
+                      <label className="form-field">
+                        <span>{escrowRail === "PROVIDER_INR" ? "Milestone amount (₹ INR)" : "Milestone amount (wei)"}</span>
+                        <input inputMode={escrowRail === "PROVIDER_INR" ? "decimal" : "numeric"} value={milestone.amountWei} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, amountWei: e.target.value } : item))} required pattern={escrowRail === "PROVIDER_INR" ? "^\\d+(\\.\\d{1,2})?$" : "^[1-9][0-9]{0,38}$"} placeholder={escrowRail === "PROVIDER_INR" ? "e.g. 1000.00" : "Enter a positive wei amount"} />
+                      </label>
+
+                      <div className="form-section-heading">
+                        <div><strong>Acceptance criteria</strong><span>At least one criterion is required.</span></div>
+                        <button type="button" className="btn btn-ghost btn-sm" disabled={milestone.criteria.length >= 20} onClick={() => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: [...item.criteria, makeCriterion()] } : item))}>Add criterion</button>
+                      </div>
+                      {milestone.criteria.map((criterion, criterionIndex) => (
+                        <div className="draft-criterion" key={criterion.id}>
+                          <label className="form-field">
+                            <span>What does acceptance require?</span>
+                            <input value={criterion.text} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: item.criteria.map((entry, j) => j === criterionIndex ? { ...entry, text: e.target.value } : entry) } : item))} required maxLength={1000} placeholder="e.g. All agreed screens are implemented and reviewed" />
+                          </label>
+                          <div className="form-grid-two">
+                            <label className="form-field">
+                              <span>Criterion type</span>
+                              <select value={criterion.kind} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: item.criteria.map((entry, j) => j === criterionIndex ? { ...entry, kind: e.target.value as DraftCriterion["kind"] } : entry) } : item))}>
+                                <option value="SUBJECTIVE">Human review</option>
+                                <option value="OBJECTIVE">Objective file check</option>
+                              </select>
+                            </label>
+                            {criterion.kind === "OBJECTIVE" && (
+                              <label className="form-field">
+                                <span>Check method</span>
+                                <select value={criterion.checkType} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: item.criteria.map((entry, j) => j === criterionIndex ? { ...entry, checkType: e.target.value as DraftCriterion["checkType"] } : entry) } : item))}>
+                                  <option value="FILE_PRESENT">Required file type</option>
+                                  <option value="FILE_COUNT_MIN">Minimum file count</option>
+                                </select>
+                              </label>
+                            )}
+                          </div>
+                          {criterion.kind === "OBJECTIVE" && criterion.checkType === "FILE_PRESENT" && (
+                            <label className="form-field"><span>Required MIME type</span><input value={criterion.mime} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: item.criteria.map((entry, j) => j === criterionIndex ? { ...entry, mime: e.target.value } : entry) } : item))} required placeholder="application/pdf" /></label>
+                          )}
+                          {criterion.kind === "OBJECTIVE" && criterion.checkType === "FILE_COUNT_MIN" && (
+                            <label className="form-field"><span>Minimum files</span><input type="number" min="1" max="20" step="1" value={criterion.fileCount} onChange={(e) => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: item.criteria.map((entry, j) => j === criterionIndex ? { ...entry, fileCount: e.target.value } : entry) } : item))} required /></label>
+                          )}
+                          {milestone.criteria.length > 1 && <button type="button" className="draft-remove" onClick={() => setMilestones((items) => items.map((item, i) => i === index ? { ...item, criteria: item.criteria.filter((_, j) => j !== criterionIndex) } : item))}>Remove criterion</button>}
+                        </div>
+                      ))}
+                    </fieldset>
+                  ))}
+
+                  <label className="consent-field">
                     <input type="checkbox" checked={autoResolve} onChange={(e) => setAutoResolve(e.target.checked)} />
-                    <span>Enable per-escrow AI auto-resolution consent</span>
+                    <span><strong>Allow objective client-silence auto-resolution</strong><small>Optional consent. Leave unchecked to require human arbitration when a client is silent.</small></span>
                   </label>
+                  {escrowRail === "TESTNET_SEPOLIA" && (!session?.wallets.length ? (
+                    <div className="info-callout">
+                      <span>A linked wallet is required before you can create this draft.</span>
+                      <button type="button" className="btn btn-secondary btn-sm" disabled={submitting} onClick={async () => {
+                        setSubmitting(true);
+                        setErrMsg(null);
+                        try {
+                          await linkWalletWithBrowser();
+                        } catch (err) {
+                          setErrMsg(err instanceof Error ? err.message : "Wallet linking failed");
+                        } finally {
+                          setSubmitting(false);
+                        }
+                      }}>Link wallet</button>
+                    </div>
+                  ) : (
+                    <div className="info-callout">Client wallet linked: {session.wallets[0].address.slice(0, 8)}…{session.wallets[0].address.slice(-6)}</div>
+                  ))}
                 </>
               )}
 

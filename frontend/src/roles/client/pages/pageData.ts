@@ -11,6 +11,7 @@ export const clientPages: Record<string, WorkspacePageDefinition> = {
     title: "My Projects", description: "Review assigned projects, teams, progress, upcoming milestones, and funding status.", icon: "folder",
     metrics: [metric("Active projects", "3", "Across 2 organizations"), metric("Committed", "$162,500", "Agreement value"), metric("Awaiting review", "2", "Submitted milestones")],
     records: CLIENT_DATA.projects.map((project) => row(project.name, project.organization, project.status.label, project.fundingText, project.percent + " complete · " + project.current, "Open")),
+    primaryAction: { label: "Start a project", title: "Create a project agreement", description: "Describe the work, set milestones and acceptance criteria, then invite your freelancer. This creates an unfunded testnet draft.", confirmLabel: "Create draft" },
     rowAction: { title: "Project: {record}", description: "Review current progress and upcoming milestones for {record}.", confirmLabel: "Open project" },
   },
   agreements: {

@@ -401,7 +401,11 @@ export async function fetchDashboardPage(role: DashboardRole, page: string) {
 
 // ── Escrows & Invitations ──
 export async function listEscrows() {
-  return apiRequest<Array<{ id: string; title: string; status: string }>>("/api/v1/escrows");
+  const result = await apiRequest<{
+    items: Array<{ id: string; title: string; status: string }>;
+    nextCursor: string | null;
+  }>("/api/v1/escrows");
+  return result.items;
 }
 
 export async function createEscrowDraft(input: {

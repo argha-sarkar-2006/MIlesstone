@@ -133,20 +133,39 @@ export function PageFrame({ page, searchQuery, onAction }: Props) {
         </div>
         <div className="page-actions">
           {isLive && pageKey === "agreements" && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() =>
-                onAction({
-                  title: "Accept Invitation Token",
-                  description: "Preview and accept an escrow or arbiter invitation token.",
-                  confirmLabel: "Accept Invitation",
-                  liveKind: "accept_invitation",
-                })
-              }
-            >
-              <span>Accept Invite</span>
-            </button>
+            <>
+              {liveCtx?.role === "client" && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  onAction({
+                    title: "Invite a freelancer",
+                    description: "Create a time-limited invitation for a freelancer to join one of your escrow drafts.",
+                    confirmLabel: "Create invitation",
+                    liveKind: "invite_participant",
+                    defaultRole: "FREELANCER",
+                  })
+                }
+              >
+                <span>Invite Freelancer</span>
+              </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  onAction({
+                    title: "Accept Invitation Token",
+                    description: "Preview and accept an escrow or arbiter invitation token.",
+                    confirmLabel: "Accept Invitation",
+                    liveKind: "accept_invitation",
+                  })
+                }
+              >
+                <span>Accept Invite</span>
+              </button>
+            </>
           )}
           {isLive && pageKey === "settings" && (
             <button
