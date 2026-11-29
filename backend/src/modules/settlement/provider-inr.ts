@@ -171,7 +171,17 @@ export async function finalizeProviderFunding(
 
 export async function getMyBeneficiary(ctx: Ctx, tx: Tx) {
   if (ctx.actor.type !== "USER") throw new ApiError("FORBIDDEN", "User session required");
-  return tx.providerBeneficiary.findUnique({ where: { userId: ctx.actor.userId } });
+  const beneficiary = await tx.providerBeneficiary.findUnique({ where: { userId: ctx.actor.userId } });
+  if (!beneficiary) return null;
+  return {
+    id: beneficiary.id,
+    cashfreeBeneficiaryId: beneficiary.cashfreeBeneficiaryId,
+    beneficiaryName: beneficiary.beneficiaryName,
+    accountLast4: beneficiary.accountLast4,
+    ifsc: beneficiary.ifsc,
+    vpa: beneficiary.vpa,
+    status: beneficiary.status,
+  };
 }
 
 export async function registerMyBeneficiary(
@@ -262,7 +272,15 @@ export async function registerMyBeneficiary(
       ctx
     );
 
-    return saved;
+    return {
+      id: saved.id,
+      cashfreeBeneficiaryId: saved.cashfreeBeneficiaryId,
+      beneficiaryName: saved.beneficiaryName,
+      accountLast4: saved.accountLast4,
+      ifsc: saved.ifsc,
+      vpa: saved.vpa,
+      status: saved.status,
+    };
   });
 }
 
