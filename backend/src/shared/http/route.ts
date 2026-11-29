@@ -7,6 +7,7 @@ import { withTenant, type Ctx, type CtxScope, type Tx } from "../db/context";
 import { resolveRequestId } from "../ids";
 import { logger } from "../logger";
 import { ApiError } from "./errors";
+import { isAllowedOrigin } from "./cors";
 import { errorResponse, okResponse } from "./envelope";
 import { acquireIdempotency, completeIdempotency, releaseIdempotencyOnError } from "./idempotency";
 import { checkRateLimit, type RateLimitClass } from "./ratelimit";
@@ -62,11 +63,13 @@ function getClientIp(req: NextRequest): string {
 function assertCsrfIfNeeded(req: NextRequest, isSessionAuth: boolean): void {
   if (!isSessionAuth) return;
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return;
+  const origin = req.headers.get("origin");
+  if (origin && isAllowedOrigin(origin)) return;
+
   const sfs = req.headers.get("sec-fetch-site");
   if (sfs === "cross-site") {
     throw new ApiError("FORBIDDEN", "Cross-site mutation rejected");
   }
-  const origin = req.headers.get("origin");
   const appUrl = process.env.APP_URL;
   if (origin && appUrl) {
     try {

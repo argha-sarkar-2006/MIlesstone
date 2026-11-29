@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { route } from "@/shared/http/route";
+import { setSessionCookie } from "@/shared/http/cors";
 import { registerUser } from "@/modules/identity";
 
 const Input = z.object({
@@ -13,15 +14,7 @@ export const POST = route(
   { auth: "public", idempotent: false, noTx: true, rateLimit: "auth", input: Input, status: 201 },
   async ({ ctx, input, resCookies }) => {
     const result = await registerUser(ctx, input);
-    const isSecure = (process.env.APP_URL ?? "").startsWith("https://");
-    const cookieName = isSecure ? "__Secure-authjs.session-token" : "authjs.session-token";
-    resCookies.set(cookieName, result.sessionToken, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isSecure,
-      path: "/",
-      expires: new Date(result.expiresAt),
-    });
+    setSessionCookie(resCookies, result.sessionToken, result.expiresAt);
 
     return {
       user: result.user,
