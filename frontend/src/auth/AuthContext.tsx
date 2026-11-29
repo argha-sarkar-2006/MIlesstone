@@ -59,8 +59,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await fetchAuthSession();
       setBackendReachable(true);
-      setSession(data);
-      setStatus("authenticated");
+      if (data && data.user) {
+        setSession(data);
+        setStatus("authenticated");
+      } else {
+        setSession(null);
+        setStatus("unauthenticated");
+      }
     } catch (err) {
       if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
         setBackendReachable(true);

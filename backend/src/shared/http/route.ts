@@ -12,7 +12,7 @@ import { errorResponse, okResponse } from "./envelope";
 import { acquireIdempotency, completeIdempotency, releaseIdempotencyOnError } from "./idempotency";
 import { checkRateLimit, type RateLimitClass } from "./ratelimit";
 
-export type RouteAuthMode = "public" | "session" | "apiKey" | "sessionOrApiKey";
+export type RouteAuthMode = "public" | "optionalSession" | "session" | "apiKey" | "sessionOrApiKey";
 export type RouteOrgMode = "required" | "optional" | "fromResource" | "none";
 
 export type RouteOptions<TInput extends z.ZodTypeAny | undefined = undefined> = {
@@ -157,6 +157,19 @@ async function authenticateRequest(req: NextRequest, mode: RouteAuthMode): Promi
     req.cookies.get("authjs.session-token")?.value;
 
   if (!cookieToken) {
+    if (mode === "optionalSession") {
+      return {
+        ctx: {
+          requestId,
+          actor: { type: "SYSTEM", actorId: "PUBLIC" },
+          accountRole: "CLIENT",
+          platformRoles: [],
+          scope: "user",
+        },
+        isSessionAuth: false,
+        subjectKey: getClientIp(req),
+      };
+    }
     throw new ApiError("AUTH_REQUIRED", "Authentication required");
   }
 
@@ -172,6 +185,19 @@ async function authenticateRequest(req: NextRequest, mode: RouteAuthMode): Promi
   });
 
   if (!session || session.expires <= new Date() || session.user.disabledAt) {
+    if (mode === "optionalSession") {
+      return {
+        ctx: {
+          requestId,
+          actor: { type: "SYSTEM", actorId: "PUBLIC" },
+          accountRole: "CLIENT",
+          platformRoles: [],
+          scope: "user",
+        },
+        isSessionAuth: false,
+        subjectKey: getClientIp(req),
+      };
+    }
     throw new ApiError("AUTH_REQUIRED", "Session expired or invalid");
   }
 
