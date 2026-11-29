@@ -5,6 +5,9 @@ const prisma = new PrismaClient();
 
 const SEED_ESCROW_ACTIVE_ID = "11111111-1111-4111-8111-111111111101";
 const SEED_ESCROW_DRAFT_ID = "11111111-1111-4111-8111-111111111102";
+const SEED_ESCROW_INR_ACTIVE_ID = "11111111-1111-4111-8111-111111111103";
+const SEED_ESCROW_INR_DISPUTED_ID = "11111111-1111-4111-8111-111111111104";
+const CASE_REGISTRY_ADDR = "0xe0Dd21bf8C38A797Ab910C03Be28557E7f4363a7";
 
 async function main() {
   const seedPassword = process.env.SEED_DEFAULT_PASSWORD ?? "Milestone@123";
@@ -304,9 +307,276 @@ async function main() {
         ],
       });
     }
+
+    // Arbiter & Settlement Signer users
+    const arbiterUser = await tx.user.upsert({
+      where: { email: "arbiter@milestonelock.local" },
+      create: {
+        email: "arbiter@milestonelock.local",
+        name: "Independent Arbiter",
+        accountRole: "CLIENT",
+        passwordHash,
+        emailVerified: new Date(),
+      },
+      update: { passwordHash },
+    });
+    const signerUser = await tx.user.upsert({
+      where: { email: "signer@milestonelock.local" },
+      create: {
+        email: "signer@milestonelock.local",
+        name: "Settlement Signer",
+        accountRole: "CLIENT",
+        passwordHash,
+        emailVerified: new Date(),
+      },
+      update: { passwordHash },
+    });
+    await tx.platformRoleGrant.upsert({
+      where: { activeKey: `${arbiterUser.id}:ARBITER` },
+      create: {
+        userId: arbiterUser.id,
+        role: "ARBITER",
+        status: "ACTIVE",
+        activeKey: `${arbiterUser.id}:ARBITER`,
+        grantedById: superAdmin1.id,
+        approvedById: superAdmin2.id,
+        approvedAt: new Date(),
+        reason: "Seeded arbiter",
+      },
+      update: {},
+    });
+    await tx.platformRoleGrant.upsert({
+      where: { activeKey: `${signerUser.id}:SETTLEMENT_SIGNER` },
+      create: {
+        userId: signerUser.id,
+        role: "SETTLEMENT_SIGNER",
+        status: "ACTIVE",
+        activeKey: `${signerUser.id}:SETTLEMENT_SIGNER`,
+        grantedById: superAdmin1.id,
+        approvedById: superAdmin2.id,
+        approvedAt: new Date(),
+        reason: "Seeded settlement signer",
+      },
+      update: {},
+    });
+
+    // Freelancer Cashfree Sandbox beneficiary
+    await tx.providerBeneficiary.upsert({
+      where: { userId: freelancerUser.id },
+      create: {
+        userId: freelancerUser.id,
+        cashfreeBeneficiaryId: `ml_ben_seed_${freelancerUser.id.slice(0, 8)}`,
+        beneficiaryName: "Marco Bellini",
+        email: "freelancer@milestonelock.local",
+        phone: "9876543210",
+        accountLast4: "4321",
+        ifsc: "HDFC0001234",
+        vpa: "marco@okhdfcbank",
+        status: "VERIFIED",
+      },
+      update: {},
+    });
+
+    // INR Escrow 1: Active Cashfree Sandbox INR escrow with settled M1 + submitted M2 + CaseRegistry proof
+    const existingInrActive = await tx.escrow.findUnique({ where: { id: SEED_ESCROW_INR_ACTIVE_ID } });
+    if (!existingInrActive) {
+      await tx.escrow.create({
+        data: {
+          id: SEED_ESCROW_INR_ACTIVE_ID,
+          createdById: freelancerUser.id,
+          title: "FinOps GST Billing Portal (INR)",
+          description: "Deliver GST invoice generator & Cashfree webhook reconciliation per agreed policy.",
+          status: "ACTIVE",
+          rail: "PROVIDER_INR",
+          currency: "INR",
+          isTestnet: true,
+          providerEscrowRef: "cf_order_seed_finops_01",
+          providerOrderStatus: "PAID",
+          totalAmount: "5000000",
+          milestoneCount: 2,
+          workWindowSec: 86400,
+          reviewWindowSec: 86400,
+          fundedAt: new Date(Date.now() - 172_800_000),
+          acceptedAt: new Date(Date.now() - 165_000_000),
+        },
+      });
+      const inrM1 = await tx.milestone.create({
+        data: {
+          escrowId: SEED_ESCROW_INR_ACTIVE_ID,
+          index: 0,
+          title: "GST Invoice PDF Engine",
+          amount: "2000000",
+          currency: "INR",
+          status: "SETTLED",
+          releasedAmount: "2000000",
+          refundedAmount: "0",
+          criteriaStructured: true,
+          acceptanceCriteria: [
+            { id: "c1", text: "PDF generator & sample invoice", kind: "OBJECTIVE", checkMethod: { type: "FILE_PRESENT", mime: "application/pdf" } },
+          ],
+          settledAt: new Date(Date.now() - 86_400_000),
+        },
+      });
+      const inrM2 = await tx.milestone.create({
+        data: {
+          escrowId: SEED_ESCROW_INR_ACTIVE_ID,
+          index: 1,
+          title: "Cashfree Webhook & Ledger Sync",
+          amount: "3000000",
+          currency: "INR",
+          status: "SUBMITTED",
+          criteriaStructured: true,
+          acceptanceCriteria: [
+            { id: "c1", text: "Webhook signature verification & ledger tests", kind: "OBJECTIVE", checkMethod: { type: "FILE_COUNT_MIN", n: 1 } },
+          ],
+          startedAt: new Date(Date.now() - 86_400_000),
+          reviewDeadlineAt: new Date(Date.now() + 86_400_000),
+        },
+      });
+      await tx.escrowParticipant.createMany({
+        data: [
+          { escrowId: SEED_ESCROW_INR_ACTIVE_ID, userId: clientUser.id, role: "CLIENT" },
+          { escrowId: SEED_ESCROW_INR_ACTIVE_ID, userId: freelancerUser.id, role: "FREELANCER" },
+        ],
+      });
+      await tx.payment.createMany({
+        data: [
+          {
+            escrowId: SEED_ESCROW_INR_ACTIVE_ID,
+            kind: "FUNDING",
+            rail: "PROVIDER_INR",
+            currency: "INR",
+            isTestnet: true,
+            amount: "5000000",
+            status: "FUNDED",
+            providerPaymentId: "cf_order_seed_finops_01",
+            fundedAt: new Date(Date.now() - 172_800_000),
+          },
+          {
+            escrowId: SEED_ESCROW_INR_ACTIVE_ID,
+            milestoneId: inrM1.id,
+            kind: "RELEASE",
+            rail: "PROVIDER_INR",
+            currency: "INR",
+            isTestnet: true,
+            amount: "2000000",
+            status: "SETTLED",
+            providerPaymentId: "cf_payout_seed_finops_m1",
+            settledAt: new Date(Date.now() - 86_400_000),
+          },
+        ],
+      });
+      await tx.caseChainRecord.create({
+        data: {
+          escrowId: SEED_ESCROW_INR_ACTIVE_ID,
+          milestoneId: inrM2.id,
+          milestoneIndex: 1,
+          kind: "EVIDENCE_ANCHOR",
+          status: "CONFIRMED",
+          caseId: "0x" + "1a".repeat(32),
+          args: { attempt: 1, merkleRoot: "0x" + "2b".repeat(32), manifestHash: "0x" + "3c".repeat(32) },
+          contractAddress: CASE_REGISTRY_ADDR,
+          txHash: "0x4816e7c12efbb556fbbce6867bb95616ace04471c0292e818548c046936dc285",
+          blockNumber: 7124001n,
+          dedupeKey: `seed:inr_active:m2:evidence`,
+        },
+      });
+    }
+
+    // INR Escrow 2: Disputed Cashfree Sandbox INR escrow with Qwen AI review & CaseRegistry DISPUTE_OPEN
+    const existingInrDisputed = await tx.escrow.findUnique({ where: { id: SEED_ESCROW_INR_DISPUTED_ID } });
+    if (!existingInrDisputed) {
+      await tx.escrow.create({
+        data: {
+          id: SEED_ESCROW_INR_DISPUTED_ID,
+          createdById: freelancerUser.id,
+          title: "D2C Storefront Checkout Integration (INR)",
+          description: "Policy: Must deliver responsive checkout page + Cashfree sandbox order API integration.",
+          status: "ACTIVE",
+          rail: "PROVIDER_INR",
+          currency: "INR",
+          isTestnet: true,
+          providerEscrowRef: "cf_order_seed_d2c_01",
+          providerOrderStatus: "PAID",
+          totalAmount: "2500000",
+          milestoneCount: 1,
+          workWindowSec: 86400,
+          reviewWindowSec: 86400,
+          fundedAt: new Date(Date.now() - 200_000_000),
+          acceptedAt: new Date(Date.now() - 190_000_000),
+        },
+      });
+      const dispMs = await tx.milestone.create({
+        data: {
+          escrowId: SEED_ESCROW_INR_DISPUTED_ID,
+          index: 0,
+          title: "Checkout UI + Payment API",
+          description: "Must pass mobile viewport checks and Cashfree sandbox verify-funding flow.",
+          amount: "2500000",
+          currency: "INR",
+          status: "DISPUTED",
+          rejections: 2,
+          criteriaStructured: true,
+          acceptanceCriteria: [
+            { id: "c1", text: "Checkout UI + Cashfree Sandbox integration report", kind: "OBJECTIVE", checkMethod: { type: "FILE_COUNT_MIN", n: 1 } },
+          ],
+        },
+      });
+      await tx.escrowParticipant.createMany({
+        data: [
+          { escrowId: SEED_ESCROW_INR_DISPUTED_ID, userId: clientUser.id, role: "CLIENT" },
+          { escrowId: SEED_ESCROW_INR_DISPUTED_ID, userId: freelancerUser.id, role: "FREELANCER" },
+        ],
+      });
+      const disp = await tx.dispute.create({
+        data: {
+          escrowId: SEED_ESCROW_INR_DISPUTED_ID,
+          milestoneId: dispMs.id,
+          milestoneIndex: 0,
+          origin: "CLIENT_SECOND_REJECTION",
+          status: "AI_REVIEW",
+          onChainTier: "ARBITRATION",
+          frozenAmount: "2500000",
+          currency: "INR",
+          openedById: clientUser.id,
+        },
+      });
+      await tx.aIReview.create({
+        data: {
+          milestoneId: dispMs.id,
+          disputeId: disp.id,
+          purpose: "DISPUTE_ASSESSMENT",
+          attempt: 1,
+          status: "COMPLETED",
+          requestedModel: "Qwen/Qwen2.5-72B-Instruct",
+          servedModel: "Qwen/Qwen2.5-72B-Instruct",
+          promptVersion: "review-v2",
+          verdict: "PASS",
+          confidence: "0.91",
+          reasoning: "Submitted evidence satisfies Checkout UI + Cashfree Sandbox criteria; client ticket claim is partially refuted.",
+          completedAt: new Date(),
+        },
+      });
+      await tx.caseChainRecord.create({
+        data: {
+          escrowId: SEED_ESCROW_INR_DISPUTED_ID,
+          milestoneId: dispMs.id,
+          disputeId: disp.id,
+          milestoneIndex: 0,
+          kind: "DISPUTE_OPEN",
+          status: "CONFIRMED",
+          caseId: "0x" + "4d".repeat(32),
+          args: { frozenPaise: "2500000", reasonHash: "0x" + "5e".repeat(32) },
+          contractAddress: CASE_REGISTRY_ADDR,
+          txHash: "0x280921ff8ea39bcb10f4158ba976d5d4f01d3bb5457161efa1e7c5649c3bb55a",
+          blockNumber: 7124055n,
+          dedupeKey: `seed:inr_disputed:m0:dispute_open`,
+        },
+      });
+    }
   });
 
-  console.log("Seed completed: admins, client, freelancer, deployments, escrows, milestones, payments & notifications.");
+  console.log("Seed completed: admins, client, freelancer, arbiter, signer, ETH & INR escrows, AI review & CaseRegistry proofs.");
 }
 
 main()
