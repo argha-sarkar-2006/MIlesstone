@@ -50,15 +50,31 @@ export function getRedis(): Redis {
   return redisClient;
 }
 
+const memoryWindows = new Map<string, number[]>();
+
+function checkMemoryRateLimit(cls: RateLimitClass, subject: string): void {
+  const cfg = LIMITS[cls];
+  const key = `rl:${cls}:${subject}`;
+  const now = Date.now();
+  const windowStart = now - cfg.windowSec * 1000;
+  const recent = (memoryWindows.get(key) ?? []).filter((ts) => ts > windowStart);
+  recent.push(now);
+  memoryWindows.set(key, recent);
+  if (recent.length > cfg.max) {
+    throw new ApiError("RATE_LIMITED", "Too many requests", {
+      details: { retryAfterSec: cfg.windowSec },
+    });
+  }
+}
+
 export async function checkRateLimit(cls: RateLimitClass, subject: string): Promise<void> {
   if (!process.env.REDIS_URL) {
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.RATE_LIMIT_FAIL_CLOSED === "true") {
       throw new ApiError("DEPENDENCY_UNAVAILABLE", "Rate-limit service is unavailable", {
         retryable: true,
       });
     }
-    // Local tests and development can run without the optional local Redis
-    // container, but deployed environments must configure it explicitly.
+    checkMemoryRateLimit(cls, subject);
     return;
   }
 
@@ -82,11 +98,11 @@ export async function checkRateLimit(cls: RateLimitClass, subject: string): Prom
     }
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.RATE_LIMIT_FAIL_CLOSED === "true") {
       throw new ApiError("DEPENDENCY_UNAVAILABLE", "Rate-limit service is unavailable", {
         retryable: true,
       });
     }
-    // Fail-open only in local development when Redis is unavailable.
+    checkMemoryRateLimit(cls, subject);
   }
 }
