@@ -12,3 +12,5 @@ coverage/
 deployments/localhost.json
 npm-debug.log*
 .DS_Store
+brag/
+brag-output/
